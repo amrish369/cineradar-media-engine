@@ -26,6 +26,8 @@ export interface MovieRow {
   aliases?: string[] | null;
   search_text?: string | null;
   tmdb_verified?: boolean | null;
+  /** Web-series audit verdict (null = not audited). */
+  audit_status?: string | null;
 }
 
 export async function fetchAllMovies(): Promise<MovieRow[]> {

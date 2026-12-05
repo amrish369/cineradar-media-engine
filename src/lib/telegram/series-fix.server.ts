@@ -7,9 +7,9 @@ import { buildSearchText } from "./search.server";
 const MAX_WRITES_PER_CALL = 35;
 const MAX_SIBLING_LOOKUPS = 20;
 
-const FIX_COLUMNS = "id,title,year,language,quality,media_type,type,tmdb_id,original_title,overview,genres,aliases";
+export const FIX_COLUMNS = "id,title,year,language,quality,media_type,type,tmdb_id,original_title,overview,genres,aliases";
 
-type FixRow = {
+export type FixRow = {
   id: number;
   title: string;
   year: number | null;
@@ -65,7 +65,7 @@ async function siblingSeasonsFor(
   return list;
 }
 
-async function planFor(
+export async function planFor(
   row: FixRow,
   cache: Map<string, number[] | null>,
   budget: { left: number },

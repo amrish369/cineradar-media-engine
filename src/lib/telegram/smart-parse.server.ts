@@ -299,7 +299,7 @@ export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(row: T): Seri
   };
 }
 
-function normalizeSeriesName(title: string): string {
+export function normalizeSeriesName(title: string): string {
   return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
