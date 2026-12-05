@@ -412,3 +412,21 @@ export async function tmdbTvDetailById(id: number): Promise<VerifiedMetadata | n
     runtime: d.episode_run_time?.[0] ?? null, confidence: 1, release_date: release,
   };
 }
+
+const releasedSeasonCache = new Map<number, { at: number; seasons: number[] }>();
+
+/** Season numbers (1..N) TMDB lists as already aired, cached for 6 hours per show. */
+export async function tmdbTvReleasedSeasons(tvId: number): Promise<number[]> {
+  if (!Number.isSafeInteger(tvId) || tvId <= 0) return [];
+  const cached = releasedSeasonCache.get(tvId);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.seasons;
+  const detail = await tmdbGet<any>(`/tv/${tvId}`, { language: "en-US" });
+  if (!Array.isArray(detail?.seasons)) return [];
+  const today = new Date().toISOString().slice(0, 10);
+  const seasons = detail.seasons
+    .filter((s: any) => Number(s.season_number) > 0 && Number(s.episode_count) > 0 && s.air_date && s.air_date <= today)
+    .map((s: any) => Number(s.season_number))
+    .sort((a: number, b: number) => a - b);
+  releasedSeasonCache.set(tvId, { at: Date.now(), seasons });
+  return seasons;
+}

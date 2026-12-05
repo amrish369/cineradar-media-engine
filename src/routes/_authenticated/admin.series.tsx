@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Search, CheckCircle2, AlertTriangle, HelpCircle, Tag, Wrench, Trash2, Film } from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SeriesAuditPanel } from "@/components/admin/SeriesAuditPanel";
+import { SeriesReuploadPanel } from "@/components/admin/SeriesReuploadPanel";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -111,11 +113,15 @@ function SeriesPage() {
       </div>
 
       <Tabs defaultValue="list">
-        <TabsList>
+        <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="list">Series list</TabsTrigger>
           <TabsTrigger value="fix">Fix</TabsTrigger>
           <TabsTrigger value="check">Episode check</TabsTrigger>
+          <TabsTrigger value="audit">Audit</TabsTrigger>
+          <TabsTrigger value="reupload">Re-upload</TabsTrigger>
         </TabsList>
+        <TabsContent value="audit" className="space-y-4 pt-2"><SeriesAuditPanel /></TabsContent>
+        <TabsContent value="reupload" className="space-y-4 pt-2"><SeriesReuploadPanel /></TabsContent>
         <TabsContent value="list" className="space-y-4 pt-2"><SeriesCatalog /></TabsContent>
         <TabsContent value="fix" className="space-y-4 pt-2">
           <AutoFixCard />
