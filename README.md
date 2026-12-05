@@ -1,4 +1,4 @@
-# Bot Responder Sync
+# cineradar-media-engine
 
 > A production-ready Telegram automation backend that automatically indexes channel and group content, synchronizes media metadata, detects duplicates, and powers intelligent content management.
 
