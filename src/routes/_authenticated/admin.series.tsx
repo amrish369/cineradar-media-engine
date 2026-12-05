@@ -2,17 +2,22 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getSeriesStatus, fixSeriesCatalogBatch, listSeriesFixQueue, saveSeriesTitleFix, markSeriesFileAsMovie, deleteMovieAdmin } from "@/lib/admin/admin.functions";
+import { getSeriesStatus, listSeriesCatalogAdmin, updateMovieAdmin, fixSeriesCatalogBatch, listSeriesFixQueue, saveSeriesTitleFix, markSeriesFileAsMovie, deleteMovieAdmin } from "@/lib/admin/admin.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Search, CheckCircle2, AlertTriangle, HelpCircle, Tag, Wrench, Trash2, Film } from "lucide-react";
 import { toast } from "sonner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { ChevronDown, ChevronRight, Pencil } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin/series")({
   head: () => ({
     meta: [
-      { title: "CineRadar Web Series Availability" },
+      { title: "CineRadar Web Series" },
       { name: "description", content: "Check which seasons and episodes of a web series are indexed and which are missing." },
       { property: "og:title", content: "CineRadar Web Series Availability" },
       { property: "og:description", content: "Check which seasons and episodes of a web series are indexed and which are missing." },
@@ -102,13 +107,22 @@ function SeriesPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl md:text-3xl font-bold">Web Series</h1>
-        <p className="text-sm text-muted-foreground">Search a series to see which seasons and episodes are indexed and which are missing.</p>
+        <p className="text-sm text-muted-foreground">Saari webseries, season aur episode ke hisaab se.</p>
       </div>
 
-      <AutoFixCard />
-      <ManualFixList />
-
-      <h2 className="text-lg font-semibold pt-2">Season / episode availability</h2>
+      <Tabs defaultValue="list">
+        <TabsList>
+          <TabsTrigger value="list">Series list</TabsTrigger>
+          <TabsTrigger value="fix">Fix</TabsTrigger>
+          <TabsTrigger value="check">Episode check</TabsTrigger>
+        </TabsList>
+        <TabsContent value="list" className="space-y-4 pt-2"><SeriesCatalog /></TabsContent>
+        <TabsContent value="fix" className="space-y-4 pt-2">
+          <AutoFixCard />
+          <ManualFixList />
+        </TabsContent>
+        <TabsContent value="check" className="space-y-4 pt-2">
+      <p className="text-sm text-muted-foreground">Series search karo, kaunse season/episode hain aur kaunse missing hain.</p>
       <form
         className="flex gap-2 max-w-md"
         onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); }}
@@ -142,6 +156,8 @@ function SeriesPage() {
           </Card>
         ))}
       </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -272,5 +288,180 @@ function ManualFixList() {
           onClick={() => { if (data?.nextAfterId != null) { setHistory([...history, cursor]); setCursor(data.nextAfterId); } }}>Next</Button>
       </div>
     </Card>
+  );
+}
+
+type CatalogFile = { id: number; title: string; label: string; quality: string | null; language: string | null; year: number | null; archived: boolean };
+type CatalogShow = {
+  key: string; title: string; year: number | null; tmdb_id: number | null; fileCount: number;
+  seasons: { season: number | null; label: string; episodes: number; hasCombined: boolean; files: CatalogFile[] }[];
+};
+
+const PAGE = 20;
+
+function SeriesCatalog() {
+  const qc = useQueryClient();
+  const list = useServerFn(listSeriesCatalogAdmin);
+  const del = useServerFn(deleteMovieAdmin);
+  const upd = useServerFn(updateMovieAdmin);
+  const [input, setInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [editing, setEditing] = useState<CatalogFile | null>(null);
+
+  const { data, isFetching, error } = useQuery({
+    queryKey: ["admin", "series-catalog", search, offset],
+    queryFn: () => list({ data: { search, offset, limit: PAGE } }),
+    staleTime: 30_000,
+  });
+  const shows = (data?.shows ?? []) as CatalogShow[];
+  const total = data?.totalShows ?? 0;
+  const refresh = () => qc.invalidateQueries({ queryKey: ["admin", "series-catalog"] });
+
+  const toggle = <T,>(set: Set<T>, v: T, apply: (s: Set<T>) => void) => {
+    const n = new Set(set); n.has(v) ? n.delete(v) : n.add(v); apply(n);
+  };
+
+  const bulkDelete = async () => {
+    if (!selected.size || !confirm(`Delete ${selected.size} files?`)) return;
+    try {
+      await del({ data: { ids: Array.from(selected) } });
+      toast.success(`Deleted ${selected.size}`);
+      setSelected(new Set());
+      refresh();
+    } catch (e) { toast.error((e as Error).message); }
+  };
+
+  const save = async () => {
+    if (!editing) return;
+    try {
+      await upd({ data: { id: editing.id, patch: {
+        title: editing.title, quality: editing.quality, language: editing.language,
+        year: editing.year ? Number(editing.year) : null,
+      } } });
+      toast.success("Saved");
+      setEditing(null);
+      refresh();
+    } catch (e) { toast.error((e as Error).message); }
+  };
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <form className="flex gap-2 w-full max-w-md" onSubmit={(e) => { e.preventDefault(); setSearch(input.trim()); setOffset(0); }}>
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input className="pl-9" placeholder="Search series…" value={input} onChange={(e) => setInput(e.target.value)} />
+          </div>
+          <Button type="submit" variant="outline">Search</Button>
+        </form>
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          {total} series · {data?.totalFiles ?? 0} files
+          {selected.size > 0 && (
+            <Button variant="destructive" size="sm" onClick={bulkDelete}><Trash2 className="h-4 w-4 mr-2" />Delete {selected.size}</Button>
+          )}
+        </div>
+      </div>
+      {data?.truncated && <p className="text-xs text-amber-700">Library bahut badi hai, sirf pehli 25,000 series files dikh rahi hain. Search se narrow karo.</p>}
+      {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
+      {isFetching && !shows.length && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {!isFetching && !error && shows.length === 0 && <p className="text-sm text-muted-foreground">Koi webseries nahi mili.</p>}
+
+      <div className="space-y-2">
+        {shows.map((show) => {
+          const isOpen = open.has(show.key);
+          return (
+            <Card key={show.key} className="overflow-hidden">
+              <button type="button" className="w-full flex items-center gap-3 p-3 text-left hover:bg-muted/40"
+                onClick={() => toggle(open, show.key, setOpen)}>
+                {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold truncate">{show.title}{show.year ? ` (${show.year})` : ""}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {show.seasons.length} season{show.seasons.length === 1 ? "" : "s"} · {show.fileCount} files
+                  </div>
+                </div>
+                <div className="hidden sm:flex gap-1 flex-wrap justify-end">
+                  {show.seasons.map((s) => (
+                    <span key={s.label} className={`rounded px-2 py-0.5 text-xs ${s.season === null ? "bg-amber-500/10 text-amber-700" : "bg-primary/10 text-primary"}`}>
+                      {s.season === null ? "S?" : `S${s.season}`}
+                    </span>
+                  ))}
+                </div>
+              </button>
+              {isOpen && (
+                <div className="border-t">
+                  {show.seasons.map((s) => (
+                    <div key={s.label} className="border-b last:border-0">
+                      <div className="px-3 py-2 bg-muted/40 text-sm font-medium flex justify-between gap-2">
+                        <span>{s.label}</span>
+                        <span className="text-xs text-muted-foreground font-normal">
+                          {s.episodes} episodes{s.hasCombined ? " · Combined" : ""} · {s.files.length} files
+                        </span>
+                      </div>
+                      <table className="w-full text-sm">
+                        <tbody>
+                          {s.files.map((f) => (
+                            <tr key={f.id} className="border-t">
+                              <td className="p-2 w-8"><Checkbox checked={selected.has(f.id)} onCheckedChange={() => toggle(selected, f.id, setSelected)} /></td>
+                              <td className="p-2 w-24"><span className={`rounded px-2 py-0.5 text-xs font-mono ${f.label === "Combined" ? "bg-green-500/10 text-green-700" : "bg-muted"}`}>{f.label}</span></td>
+                              <td className="p-2 max-w-[220px] truncate">{f.title}</td>
+                              <td className="p-2 hidden md:table-cell">{f.quality ?? "—"}</td>
+                              <td className="p-2 hidden md:table-cell">{f.language ?? "—"}</td>
+                              <td className="p-2 hidden md:table-cell">
+                                <span className={`inline-flex rounded px-2 py-0.5 text-xs ${f.archived ? "bg-green-500/10 text-green-600" : "bg-amber-500/10 text-amber-600"}`}>
+                                  {f.archived ? "archived" : "legacy"}
+                                </span>
+                              </td>
+                              <td className="p-2 text-right">
+                                <Button variant="ghost" size="icon" onClick={() => setEditing({ ...f })}><Pencil className="h-4 w-4" /></Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      {total > PAGE && (
+        <div className="flex justify-between items-center text-sm">
+          <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Prev</Button>
+          <span className="text-muted-foreground">{offset + 1}–{Math.min(offset + PAGE, total)} of {total}</span>
+          <Button variant="outline" size="sm" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
+        </div>
+      )}
+
+      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Edit episode file</DialogTitle></DialogHeader>
+          {editing && (
+            <div className="space-y-3">
+              <div>
+                <Label>Title</Label>
+                <Input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                <p className="text-xs text-muted-foreground mt-1">Format: Name S01E05 ya Name S01 Combined</p>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div><Label>Quality</Label><Input value={editing.quality ?? ""} onChange={(e) => setEditing({ ...editing, quality: e.target.value })} /></div>
+                <div><Label>Language</Label><Input value={editing.language ?? ""} onChange={(e) => setEditing({ ...editing, language: e.target.value })} /></div>
+                <div><Label>Year</Label><Input type="number" value={editing.year ?? ""} onChange={(e) => setEditing({ ...editing, year: e.target.value ? Number(e.target.value) : null })} /></div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button onClick={save}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

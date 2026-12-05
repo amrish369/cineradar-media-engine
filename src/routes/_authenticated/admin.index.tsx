@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getDashboardStats, listActivity } from "@/lib/admin/admin.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Film, Users, UserCheck, UserX, Inbox, Bot, Archive, Settings } from "lucide-react";
+import { Film, Tv, Users, UserCheck, UserX, Inbox, Bot, Archive, Settings } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   head: () => ({
@@ -50,7 +50,8 @@ function Dashboard() {
         </Button>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat icon={Film} label="Total movies" value={s?.totalMovies ?? "—"} />
+        <Link to="/admin/movies"><Stat icon={Film} label="Movies" value={s?.totalMovies ?? "—"} /></Link>
+        <Link to="/admin/series"><Stat icon={Tv} label="Web series files" value={s?.seriesFiles ?? "—"} /></Link>
         <Stat icon={Archive} label="Archived" value={s?.archivedMovies ?? "—"} />
         <Stat icon={Users} label="Total users" value={s?.totalUsers ?? "—"} />
         <Stat icon={UserCheck} label="Active (7d)" value={s?.activeUsers ?? "—"} />

@@ -84,7 +84,8 @@ export const getDashboardStats = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     await assertAdmin(context.claims);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const [movies, users, banned, reqs, bots, broadcasts, archived] = await Promise.all([
+    const { SERIES_OR_FILTER } = await import("@/lib/telegram/series-catalog.server");
+    const [movies, users, banned, reqs, bots, broadcasts, archived, series] = await Promise.all([
       supabaseAdmin.from("movies").select("*", { count: "exact", head: true }),
       supabaseAdmin.from("tg_users").select("*", { count: "exact", head: true }),
       supabaseAdmin.from("banned").select("*", { count: "exact", head: true }),
@@ -92,12 +93,15 @@ export const getDashboardStats = createServerFn({ method: "GET" })
       supabaseAdmin.from("bot_tokens").select("*", { count: "exact", head: true }),
       supabaseAdmin.from("broadcast_logs").select("*").order("created_at", { ascending: false }).limit(5),
       supabaseAdmin.from("movies").select("*", { count: "exact", head: true }).not("storage_message_id", "is", null),
+      supabaseAdmin.from("movies").select("*", { count: "exact", head: true }).or(SERIES_OR_FILTER),
     ]);
     const activeSince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const { count: activeUsers } = await supabaseAdmin
       .from("tg_users").select("*", { count: "exact", head: true }).gte("last_seen", activeSince);
     return {
-      totalMovies: movies.count ?? 0,
+      totalMovies: Math.max(0, (movies.count ?? 0) - (series.count ?? 0)),
+      seriesFiles: series.count ?? 0,
+      totalFiles: movies.count ?? 0,
       totalUsers: users.count ?? 0,
       activeUsers: activeUsers ?? 0,
       bannedUsers: banned.count ?? 0,
@@ -111,7 +115,7 @@ export const getDashboardStats = createServerFn({ method: "GET" })
 // ─── Movies ──────────────────────────────────────────────────
 export const listMovies = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { search?: string; limit?: number; offset?: number }) => d)
+  .inputValidator((d: { search?: string; limit?: number; offset?: number; kind?: "movie" | "all" }) => d)
   .handler(async ({ context, data }) => {
     await assertAdmin(context.claims);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -119,6 +123,10 @@ export const listMovies = createServerFn({ method: "POST" })
     const offset = data.offset ?? 0;
     let q = supabaseAdmin.from("movies").select("*", { count: "exact" })
       .order("id", { ascending: false }).range(offset, offset + limit - 1);
+    if (data.kind === "movie") {
+      const { onlyMovies } = await import("@/lib/telegram/series-catalog.server");
+      q = onlyMovies(q);
+    }
     if (data.search) q = q.ilike("title", `%${data.search}%`);
     const { data: rows, count, error } = await q;
     if (error) throw new Error(error.message);
@@ -134,6 +142,16 @@ export const updateMovieAdmin = createServerFn({ method: "POST" })
     const allowed = ["title", "language", "quality", "year", "type"];
     const patch: Record<string, any> = {};
     for (const k of allowed) if (k in data.patch) patch[k] = data.patch[k];
+    if (typeof patch.title === "string" && patch.title.trim()) {
+      // Keep bot search in sync with the edited title.
+      const { data: current } = await supabaseAdmin.from("movies")
+        .select("title,original_title,overview,genres,aliases").eq("id", data.id).maybeSingle();
+      if (current && (current as any).title !== patch.title) {
+        const { buildSearchText } = await import("@/lib/telegram/search.server");
+        patch.title = patch.title.trim();
+        patch.search_text = buildSearchText({ ...(current as any), title: patch.title });
+      }
+    }
     const { error } = await supabaseAdmin.from("movies").update(patch as any).eq("id", data.id);
     if (error) throw new Error(error.message);
     const { logActivity } = await import("./admin.server");
@@ -932,4 +950,15 @@ export const markSeriesFileAsMovie = createServerFn({ method: "POST" })
     const { logActivity } = await import("./admin.server");
     await logActivity(email, "series.markmovie", { id: data.id });
     return { ok: true };
+  });
+
+export const listSeriesCatalogAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { search?: string; offset?: number; limit?: number }) =>
+    z.object({ search: z.string().max(200).default(""), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).default(20) }).parse(d)
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { listSeriesCatalog } = await import("@/lib/telegram/series-catalog.server");
+    return await listSeriesCatalog(data.search, data.offset, data.limit);
   });
