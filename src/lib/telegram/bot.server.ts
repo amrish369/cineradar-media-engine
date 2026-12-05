@@ -26,6 +26,7 @@ import {
   isAdmin,
 } from "./config.server";
 import { MOOD_MAP, detectMood } from "./mood";
+import { formatSeasonStatusLine, seriesStatusForRows } from "./series-status.server";
 import {
   getIndianMoviesByType,
   tmdbSearchByTitle,
@@ -269,7 +270,8 @@ type SeriesCatalogPayload = {
   other_ids?: number[];
 };
 
-const SERIES_PAGE_SIZE = 8;
+const SERIES_EPISODE_PAGE_SIZE = 24;
+const SERIES_EPISODE_COLUMNS = 4;
 
 function seasonKey(season: number | null): string {
   return season === null ? "x" : String(season);
@@ -450,36 +452,114 @@ async function renderSeriesSeasonView(
     status = `\n📺 ${covered.length} episode number(s) indexed`;
   }
 
-  const qualities = [...new Set(entries.map((entry) => qualityForSeriesRow(entry.row)))].sort((a, b) => {
+  const qualities = seriesQualities(entries);
+  const filtered = quality === "all"
+    ? entries
+    : entries.filter((entry) => qualityCode(qualityForSeriesRow(entry.row)) === quality);
+
+  // Combined / full-season / range files first, then one button per episode in order.
+  const combinedEntries = sortSeriesEntries(filtered.filter((entry) => entry.combined || entry.episode_start === null));
+  const byEpisode = new Map<number, SeriesCatalogEntry<MovieRow>[]>();
+  for (const entry of filtered) {
+    if (entry.combined || entry.episode_start === null) continue;
+    const list = byEpisode.get(entry.episode_start) || [];
+    list.push(entry);
+    byEpisode.set(entry.episode_start, list);
+  }
+  const episodes = [...byEpisode.keys()].sort((a, b) => a - b);
+  const totalPages = Math.max(1, Math.ceil(episodes.length / SERIES_EPISODE_PAGE_SIZE));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const shownEpisodes = episodes.slice((currentPage - 1) * SERIES_EPISODE_PAGE_SIZE, currentPage * SERIES_EPISODE_PAGE_SIZE);
+  const sk = seasonKey(season);
+
+  const keyboard = new InlineKeyboard();
+  if (qualities.length > 1) {
+    const qualityOptions = ["all", ...qualities.map(qualityCode)];
+    qualityOptions.forEach((value, index) => {
+      const label = value === "all" ? "All quality" : qualities.find((item) => qualityCode(item) === value) || value;
+      keyboard.text(`${quality === value ? "✓ " : ""}${label}`, `ss|${key}|${sk}|${value}|1`);
+      if ((index + 1) % 3 === 0) keyboard.row();
+    });
+    keyboard.row();
+  }
+
+  if (currentPage === 1 && combinedEntries.length) {
+    keyboard.text("📦 Combined / Full season", "noop").row();
+    for (const entry of combinedEntries.slice(0, 6)) keyboard.text(seriesEntryButtonLabel(entry), `send_${entry.row.id}`).row();
+    if (combinedEntries.length > 6) keyboard.text(`… +${combinedEntries.length - 6} combined file(s)`, "noop").row();
+  }
+
+  if (shownEpisodes.length) {
+    keyboard.text("🎞️ Episodes", "noop").row();
+    shownEpisodes.forEach((episode, index) => {
+      const files = byEpisode.get(episode) || [];
+      const label = `E${String(episode).padStart(2, "0")}${files.length > 1 ? ` (${files.length})` : ""}`;
+      const only = files.length === 1 ? files[0] : undefined;
+      keyboard.text(label, only ? `send_${only.row.id}` : `sep|${key}|${sk}|${episode}|${quality}|${currentPage}`);
+      if ((index + 1) % SERIES_EPISODE_COLUMNS === 0) keyboard.row();
+    });
+    keyboard.row();
+  }
+
+  if (!combinedEntries.length && !episodes.length) {
+    keyboard.text("Is quality mein file nahi mili", "noop").row();
+  }
+
+  if (totalPages > 1) {
+    if (currentPage > 1) keyboard.text("⬅️ Previous", `ss|${key}|${sk}|${quality}|${currentPage - 1}`);
+    keyboard.text(`📄 ${currentPage}/${totalPages}`, "noop");
+    if (currentPage < totalPages) keyboard.text("Next ➡️", `ss|${key}|${sk}|${quality}|${currentPage + 1}`);
+    keyboard.row();
+  }
+  if (episodes.length || combinedEntries.length) keyboard.text("📥 Poora season bhejo", `sall|${key}|${sk}|${quality}`).row();
+  keyboard.text("⬅️ Seasons", `sgr|${key}`).url("📷 Instagram", INSTAGRAM_URL);
+  const hint = episodes.length ? "\n\nEpisode chunein (bracket mein = kai quality):" : "\n\nFile chunein:";
+  await showSeriesView(ctx, `${header}${status}${hint}`, keyboard, edit);
+}
+
+function seriesQualities(entries: SeriesCatalogEntry<MovieRow>[]): string[] {
+  return [...new Set(entries.map((entry) => qualityForSeriesRow(entry.row)))].sort((a, b) => {
     const rank = (value: string) => ["4K", "2K", "1080p", "720p", "540p", "480p", "360p"].indexOf(value);
     const ar = rank(a), br = rank(b);
     return (ar < 0 ? 99 : ar) - (br < 0 ? 99 : br) || a.localeCompare(b);
   }).slice(0, 6);
-  const filtered = quality === "all"
-    ? entries
-    : entries.filter((entry) => qualityCode(qualityForSeriesRow(entry.row)) === quality);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / SERIES_PAGE_SIZE));
-  const currentPage = Math.min(Math.max(1, page), totalPages);
-  const shown = filtered.slice((currentPage - 1) * SERIES_PAGE_SIZE, currentPage * SERIES_PAGE_SIZE);
+}
+
+/** All files of one episode (different quality / language), best quality first. */
+async function renderSeriesEpisodeView(
+  ctx: Context,
+  key: string,
+  payload: SeriesCatalogPayload,
+  season: number | null,
+  episode: number,
+  quality: string,
+  page: number,
+): Promise<void> {
+  const rows = await fetchMoviesByIds(payload.ids);
+  const group = groupSeriesCatalog(rows)[0];
+  const order = ["4K", "2K", "1080p", "720p", "540p", "480p", "360p"];
+  const rank = (entry: SeriesCatalogEntry<MovieRow>) => {
+    const r = order.indexOf(qualityForSeriesRow(entry.row));
+    return r < 0 ? 99 : r;
+  };
+  const files = (group?.files ?? [])
+    .filter((entry) => entry.season === season && !entry.combined && entry.episode_start === episode)
+    .filter((entry) => quality === "all" || qualityCode(qualityForSeriesRow(entry.row)) === quality)
+    .sort((a, b) => rank(a) - rank(b) || a.row.id - b.row.id);
+  const sk = seasonKey(season);
+  const back = new InlineKeyboard().text("⬅️ Episodes", `ss|${key}|${sk}|${quality}|${page}`);
+  if (!files.length) return showSeriesView(ctx, "❌ Is episode ki file nahi mili.", back, true);
+  const tag = `${season === null ? "" : `S${String(season).padStart(2, "0")}`}E${String(episode).padStart(2, "0")}`;
   const keyboard = new InlineKeyboard();
-  const qualityOptions = ["all", ...qualities.map(qualityCode)];
-  qualityOptions.forEach((value, index) => {
-    const label = value === "all" ? "All quality" : qualities.find((item) => qualityCode(item) === value) || value;
-    keyboard.text(`${quality === value ? "✓ " : ""}${label}`, `ss|${key}|${seasonKey(season)}|${value}|1`);
-    if ((index + 1) % 3 === 0) keyboard.row();
-  });
-  keyboard.row();
-  for (const entry of shown) keyboard.text(seriesEntryButtonLabel(entry), `send_${entry.row.id}`).row();
-  if (totalPages > 1) {
-    if (currentPage > 1) keyboard.text("⬅️ Previous", `ss|${key}|${seasonKey(season)}|${quality}|${currentPage - 1}`);
-    keyboard.text(`📄 ${currentPage}/${totalPages}`, "noop");
-    if (currentPage < totalPages) keyboard.text("Next ➡️", `ss|${key}|${seasonKey(season)}|${quality}|${currentPage + 1}`);
-    keyboard.row();
-  }
-  keyboard.text("📥 Send all episodes", `sall|${key}|${seasonKey(season)}|${quality}`).row();
-  keyboard.text("⬅️ Seasons", `sgr|${key}`).url("📷 Instagram", INSTAGRAM_URL);
-  const intro = `${header}${status}\n\nFiles ko quality ke saath chunein:`;
-  await showSeriesView(ctx, intro, keyboard, edit);
+  for (const entry of files.slice(0, 10)) keyboard.text(seriesEntryButtonLabel(entry), `send_${entry.row.id}`).row();
+  keyboard.text("⬅️ Episodes", `ss|${key}|${sk}|${quality}|${page}`).text("⬅️ Seasons", `sgr|${key}`);
+  const title = group?.title || payload.title;
+  await showSeriesView(
+    ctx,
+    `📺 *${escapeMarkdown(title)}${payload.year ? ` (${payload.year})` : ""}*\n🎞️ *${tag}* · ${files.length} file(s)\n\nQuality chunein:`,
+    keyboard,
+    true,
+  );
 }
 
 async function deliverSeriesSeason(
@@ -1706,35 +1786,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const query = (ctx.message?.text ?? "").replace(/^\/seriesstatus(?:@\w+)?/i, "").trim();
     if (!query) return ctx.reply("Usage: /seriesstatus <webseries name>");
     const candidates = await fetchCandidatesFor([query]);
-    const groups = groupSeriesCatalog(candidates).slice(0, 3);
-    if (!groups.length) return ctx.reply("❌ Is naam ki indexed webseries nahi mili.");
+    const statuses = await seriesStatusForRows(candidates, 3);
+    if (!statuses.length) return ctx.reply("❌ Is naam ki indexed webseries nahi mili.");
 
-    const sections = await Promise.all(groups.map(async (group) => {
-      const bySeason = new Map<number | null, typeof group.files>();
-      for (const entry of group.files) {
-        const files = bySeason.get(entry.season) || [];
-        files.push(entry);
-        bySeason.set(entry.season, files);
-      }
-      const seasonLines = await Promise.all([...bySeason.entries()].slice(0, 8).map(async ([season, entries]) => {
-        const label = season === null ? "Season tag missing" : `S${String(season).padStart(2, "0")}`;
-        if (season === null || !group.tmdb_id) {
-          const covered = coveredSeriesEpisodes(entries);
-          return `• ${label}: ${covered.length ? `${covered.length} tagged episode(s)` : "episode tags needed"} · ${entries.length} file(s)`;
-        }
-        const info = await tmdbTvSeasonInfo(group.tmdb_id, season).catch(() => null);
-        if (!info?.episodeCount) {
-          return `• ${label}: ${coveredSeriesEpisodes(entries).length} tagged episode(s) · ${entries.length} file(s)`;
-        }
-        const releasedEpisodes = info.episodeNumbers.filter((episode) => !info.upcomingEpisodeNumbers.includes(episode));
-        const missing = missingSeriesEpisodes(releasedEpisodes, entries);
-        const complete = entries.some((entry) => entry.combined && entry.episode_start === null);
-        const gapText = missing.length ? ` · catalog gap: ${missing.slice(0, 8).map((ep) => `E${String(ep).padStart(2, "0")}`).join(", ")}${missing.length > 8 ? ` +${missing.length - 8}` : ""}` : "";
-        const futureText = info.upcomingEpisodeNumbers.length ? ` · ${info.upcomingEpisodeNumbers.length} upcoming` : "";
-        return `• ${label}: ${complete ? "combined season present" : `${releasedEpisodes.length - missing.length}/${releasedEpisodes.length} released episode(s)`}${gapText}${futureText}`;
-      }));
-      return `🎬 *${escapeMarkdown(group.title)}${group.year ? ` (${group.year})` : ""}*\n${seasonLines.join("\n")}`;
-    }));
+    const sections = statuses.map((status) =>
+      `🎬 *${escapeMarkdown(status.title)}${status.year ? ` (${status.year})` : ""}*\n${status.seasons.slice(0, 8).map(formatSeasonStatusLine).join("\n")}`,
+    );
     await ctx.reply(`📊 *Webseries availability*\n\n${sections.join("\n\n")}`, { parse_mode: "Markdown" });
   });
 
@@ -2665,6 +2722,21 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       }
       await ctx.answerCallbackQuery();
       return renderSeriesSeasonView(ctx, key, payload as SeriesCatalogPayload, seasonFromKey(requestedSeason), quality, page);
+    }
+
+    if (data.startsWith("sep|")) {
+      const parts = data.split("|");
+      const key = parts[1];
+      const requestedSeason = parts[2];
+      const episode = Number(parts[3]);
+      const quality = parts[4] || "all";
+      const page = Math.max(1, Number(parts[5]) || 1);
+      const payload = key ? await getPayload(key) : null;
+      if (!key || requestedSeason === undefined || !Number.isSafeInteger(episode) || !payload || payload.kind !== "series_catalog" || !Array.isArray(payload.ids)) {
+        return ctx.answerCallbackQuery({ text: "⌛ Season list expire ho gayi. Dobara search karein.", show_alert: true });
+      }
+      await ctx.answerCallbackQuery();
+      return renderSeriesEpisodeView(ctx, key, payload as SeriesCatalogPayload, seasonFromKey(requestedSeason), episode, quality, page);
     }
 
     if (data.startsWith("sall|")) {

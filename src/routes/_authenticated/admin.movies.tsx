@@ -39,7 +39,7 @@ function MoviesPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "movies", search, offset],
-    queryFn: () => list({ data: { search, offset, limit: 50 } }),
+    queryFn: () => list({ data: { search, offset, limit: 50, kind: "movie" } }),
   });
 
   const rows: any[] = data?.rows ?? [];
