@@ -11,7 +11,7 @@
 
 ## Overview
 
-Bot Responder Sync is a scalable backend service designed for Telegram bots. It automates media indexing, metadata synchronization, duplicate detection, and user engagement workflows, reducing manual administration while improving reliability and performance.
+cineradar-media-engine is a scalable backend service designed for Telegram bots. It automates media indexing, metadata synchronization, duplicate detection, and user engagement workflows, reducing manual administration while improving reliability and performance.
 
 The project is built with a modular TypeScript architecture and is designed to support large Telegram communities.
 
