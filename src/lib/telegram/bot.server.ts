@@ -26,6 +26,7 @@ import {
   isAdmin,
 } from "./config.server";
 import { MOOD_MAP, detectMood } from "./mood";
+import { formatSeasonStatusLine, seriesStatusForRows } from "./series-status.server";
 import {
   getIndianMoviesByType,
   tmdbSearchByTitle,
@@ -1706,35 +1707,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const query = (ctx.message?.text ?? "").replace(/^\/seriesstatus(?:@\w+)?/i, "").trim();
     if (!query) return ctx.reply("Usage: /seriesstatus <webseries name>");
     const candidates = await fetchCandidatesFor([query]);
-    const groups = groupSeriesCatalog(candidates).slice(0, 3);
-    if (!groups.length) return ctx.reply("❌ Is naam ki indexed webseries nahi mili.");
+    const statuses = await seriesStatusForRows(candidates, 3);
+    if (!statuses.length) return ctx.reply("❌ Is naam ki indexed webseries nahi mili.");
 
-    const sections = await Promise.all(groups.map(async (group) => {
-      const bySeason = new Map<number | null, typeof group.files>();
-      for (const entry of group.files) {
-        const files = bySeason.get(entry.season) || [];
-        files.push(entry);
-        bySeason.set(entry.season, files);
-      }
-      const seasonLines = await Promise.all([...bySeason.entries()].slice(0, 8).map(async ([season, entries]) => {
-        const label = season === null ? "Season tag missing" : `S${String(season).padStart(2, "0")}`;
-        if (season === null || !group.tmdb_id) {
-          const covered = coveredSeriesEpisodes(entries);
-          return `• ${label}: ${covered.length ? `${covered.length} tagged episode(s)` : "episode tags needed"} · ${entries.length} file(s)`;
-        }
-        const info = await tmdbTvSeasonInfo(group.tmdb_id, season).catch(() => null);
-        if (!info?.episodeCount) {
-          return `• ${label}: ${coveredSeriesEpisodes(entries).length} tagged episode(s) · ${entries.length} file(s)`;
-        }
-        const releasedEpisodes = info.episodeNumbers.filter((episode) => !info.upcomingEpisodeNumbers.includes(episode));
-        const missing = missingSeriesEpisodes(releasedEpisodes, entries);
-        const complete = entries.some((entry) => entry.combined && entry.episode_start === null);
-        const gapText = missing.length ? ` · catalog gap: ${missing.slice(0, 8).map((ep) => `E${String(ep).padStart(2, "0")}`).join(", ")}${missing.length > 8 ? ` +${missing.length - 8}` : ""}` : "";
-        const futureText = info.upcomingEpisodeNumbers.length ? ` · ${info.upcomingEpisodeNumbers.length} upcoming` : "";
-        return `• ${label}: ${complete ? "combined season present" : `${releasedEpisodes.length - missing.length}/${releasedEpisodes.length} released episode(s)`}${gapText}${futureText}`;
-      }));
-      return `🎬 *${escapeMarkdown(group.title)}${group.year ? ` (${group.year})` : ""}*\n${seasonLines.join("\n")}`;
-    }));
+    const sections = statuses.map((status) =>
+      `🎬 *${escapeMarkdown(status.title)}${status.year ? ` (${status.year})` : ""}*\n${status.seasons.slice(0, 8).map(formatSeasonStatusLine).join("\n")}`,
+    );
     await ctx.reply(`📊 *Webseries availability*\n\n${sections.join("\n\n")}`, { parse_mode: "Markdown" });
   });
 

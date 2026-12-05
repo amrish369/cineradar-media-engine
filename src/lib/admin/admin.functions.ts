@@ -868,3 +868,18 @@ export const autoMatchTmdbBatch = createServerFn({ method: "POST" })
     const { autoMatchBatch } = await import("@/lib/telegram/automatch.server");
     return await autoMatchBatch(Math.max(0, data.afterId ?? 0), Math.min(15, Math.max(1, data.batch ?? 10)));
   });
+
+// ─── Web-series availability ─────────────────────────────────
+export const getSeriesStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { query: string }) =>
+    z.object({ query: z.string().trim().min(2).max(100) }).parse(d)
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { fetchCandidatesFor } = await import("@/lib/telegram/db.server");
+    const { seriesStatusForRows } = await import("@/lib/telegram/series-status.server");
+    const candidates = await fetchCandidatesFor([data.query]);
+    const series = await seriesStatusForRows(candidates, 5);
+    return { series };
+  });
