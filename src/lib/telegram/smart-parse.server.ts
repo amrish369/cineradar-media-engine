@@ -116,6 +116,14 @@ function detectSeries(text: string): SeriesHit | null {
       re: /\bS\s*(\d{1,2})\s+(\d{1,3})\s*(?:[-–—]|\s+to\s+)\s*(\d{1,3})\b/i,
       map: (m) => ({ season: +m[1], ep_start: +m[2], ep_end: +m[3], combined: true, consumed: [m[0]] }),
     },
+    // Single episode without a season: "Episode 5" / "EP 05" / "E05"
+    {
+      re: /\b(?:EPISODE|EP)\s*[.\-_]?\s*(\d{1,3})\b|\bE(\d{2,3})\b/i,
+      map: (m) => {
+        const episode = +(m[1] ?? m[2]);
+        return { season: null, ep_start: episode, ep_end: episode, combined: false, consumed: [m[0]] };
+      },
+    },
     // Complete Season 2 / Season 2 Complete / S02 Complete
     {
       re: /\b(?:complete\s*)?season\s*(\d{1,2})\b(?:\s*(?:complete|combined))?/i,
@@ -269,11 +277,17 @@ export interface SeriesCatalogGroup<T extends SeriesCatalogRow = SeriesCatalogRo
   files: SeriesCatalogEntry<T>[];
 }
 
+function isExplicitMovie(row: SeriesCatalogRow): boolean {
+  return /^movie$/i.test(`${row.media_type || ""}`.trim());
+}
+
 /** Parse one stored file's series identity and episode range. */
 export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(row: T): SeriesCatalogEntry<T> | null {
   const parsed = parseSmart(row.title);
   const isTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(`${row.media_type || row.type || ""}`.trim());
   if (parsed.kind !== "series" && !isTv) return null;
+  // "Star Wars Episode 4" style movie titles: a TMDB movie match without a season tag is not a series file.
+  if (isExplicitMovie(row) && parsed.season === null) return null;
   if (parsed.title.length < 2) return null;
   return {
     row,
@@ -285,13 +299,30 @@ export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(row: T): Seri
   };
 }
 
+function normalizeSeriesName(title: string): string {
+  return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/**
+ * Episode files uploaded without a season number ("Show E05") belong to Season 1
+ * when the series has no other season; otherwise they stay untagged for an admin.
+ */
+export function inferMissingSeasons<T extends SeriesCatalogRow>(entries: SeriesCatalogEntry<T>[]): SeriesCatalogEntry<T>[] {
+  const knownSeasons = new Set(entries.map((entry) => entry.season).filter((season): season is number => season !== null));
+  const onlySeasonOne = knownSeasons.size === 0 || (knownSeasons.size === 1 && knownSeasons.has(1));
+  if (!onlySeasonOne) return entries;
+  return entries.map((entry) =>
+    entry.season === null && entry.episode_start !== null ? { ...entry, season: 1 } : entry,
+  );
+}
+
 /** Group the indexed catalog by series name and year without loading any other rows. */
 export function groupSeriesCatalog<T extends SeriesCatalogRow>(rows: T[]): SeriesCatalogGroup<T>[] {
   const groups = new Map<string, SeriesCatalogGroup<T>>();
   for (const row of rows) {
     const entry = parseSeriesCatalogFile(row);
     if (!entry) continue;
-    const normalized = entry.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const normalized = normalizeSeriesName(entry.title);
     const year = row.year ?? null;
     const key = `${normalized}|${year ?? "?"}`;
     let group = groups.get(key);
@@ -303,8 +334,28 @@ export function groupSeriesCatalog<T extends SeriesCatalogRow>(rows: T[]): Serie
     }
     group.files.push(entry);
   }
-  return [...groups.values()]
-    .map((group) => ({ ...group, files: sortSeriesEntries(group.files) }))
+
+  // Files of one show often differ only by a missing year or share a TMDB id under
+  // slightly different names: fold those into the single matching group.
+  const all = [...groups.values()];
+  const merged = new Set<SeriesCatalogGroup<T>>();
+  for (const group of all) {
+    if (merged.has(group)) continue;
+    const name = normalizeSeriesName(group.title);
+    const target = all.find((other) => other !== group && !merged.has(other) && (
+      (group.tmdb_id !== null && other.tmdb_id === group.tmdb_id) ||
+      (group.year === null && other.year !== null && normalizeSeriesName(other.title) === name &&
+        all.filter((g) => g.year !== null && normalizeSeriesName(g.title) === name).length === 1)
+    ));
+    if (!target) continue;
+    target.files.push(...group.files);
+    if (!target.tmdb_id && group.tmdb_id) target.tmdb_id = group.tmdb_id;
+    merged.add(group);
+  }
+
+  return all
+    .filter((group) => !merged.has(group))
+    .map((group) => ({ ...group, files: sortSeriesEntries(inferMissingSeasons(group.files)) }))
     .sort((a, b) => b.files.length - a.files.length || a.title.localeCompare(b.title));
 }
 
@@ -484,4 +535,74 @@ export function buildUserCaption(
   if (bits.length) lines.push(bits.join(" | "));
   if (opts.footer) lines.push("", opts.footer);
   return lines.join("\n");
+}
+
+
+// ── Catalog repair ─────────────────────────────────────────────
+
+export interface SeriesFixInput extends SeriesCatalogRow {
+  original_title?: string | null;
+}
+
+export interface SeriesFixPlan {
+  /** ok = already clean, fix = safe automatic patch, manual = admin must edit, skip = not a series */
+  action: "ok" | "fix" | "manual" | "skip";
+  patch: { title?: string; media_type?: string; quality?: string; language?: string; year?: number } | null;
+  reason: string | null;
+}
+
+/**
+ * Decide how to repair one stored file so search, season grouping and delivery read
+ * a canonical "Name S01E05" / "Name S01 Combined" title.
+ * `siblingSeasons` lists the season numbers already indexed for the same show; it lets an
+ * episode without a season number be placed in Season 1 only when no other season exists.
+ */
+export function planSeriesFix(row: SeriesFixInput, siblingSeasons: number[] = []): SeriesFixPlan {
+  const parsed = parseSmart(row.title);
+  const markedTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(`${row.media_type || row.type || ""}`.trim());
+  if (parsed.kind === "series" && parsed.season === null && isExplicitMovie(row)) {
+    return { action: "skip", patch: null, reason: null };
+  }
+  if (parsed.kind !== "series") {
+    return markedTv
+      ? { action: "manual", patch: null, reason: "TV file hai par season/episode tag nahi mila" }
+      : { action: "skip", patch: null, reason: null };
+  }
+  if (parsed.title.length < 2) {
+    return { action: "manual", patch: null, reason: "Series ka naam samajh nahi aaya" };
+  }
+
+  let season = parsed.season;
+  if (season === null) {
+    if (parsed.episode_start === null) {
+      return { action: "manual", patch: null, reason: "Season number missing" };
+    }
+    const others = siblingSeasons.filter((value) => value !== 1);
+    if (others.length) {
+      return { action: "manual", patch: null, reason: "Season number missing (series ke kai seasons hain)" };
+    }
+    season = 1;
+  }
+
+  const tag = seriesTag({
+    title: parsed.title,
+    content_kind: "series",
+    season,
+    episode_start: parsed.episode_start,
+    episode_end: parsed.episode_end,
+    is_combined: parsed.combined,
+  });
+  if (!tag) return { action: "manual", patch: null, reason: "Season/episode tag nahi ban paaya" };
+
+  const patch: NonNullable<SeriesFixPlan["patch"]> = {};
+  const canonical = `${parsed.title} ${tag}`;
+  if (canonical !== row.title) patch.title = canonical;
+  if (!markedTv) patch.media_type = "TV";
+  if (!row.quality && parsed.quality) patch.quality = parsed.quality;
+  if (!row.language && parsed.language) patch.language = parsed.language;
+  if (!row.year && parsed.year) patch.year = parsed.year;
+
+  return Object.keys(patch).length
+    ? { action: "fix", patch, reason: null }
+    : { action: "ok", patch: null, reason: null };
 }
