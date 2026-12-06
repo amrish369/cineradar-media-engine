@@ -285,6 +285,10 @@ function isExplicitMovie(row: SeriesCatalogRow): boolean {
 const SERIES_NAME_NOISE =
   /^(?:sdr|hdr\d*|dv|dovi|webri?p?|webri|web|tvf|opus|av1|aac\d*|ddp?\d*|eac3|ac3|atmos|10bi?t?|8bi?t?|hevc|x26[45]|h26[45]|nf|amzn|zee5|sonyliv|jiocinema|jc|hs|dsnp|mx|org|rip|hq|esubs?|msubs?|dual|multi|audio|uncut|proper|repack)$/i;
 
+/** Release sites / uploader channels that get prepended or appended to file names. */
+const UPLOADER_TAGS =
+  /^(?:mkvcinemas?|mkvking|mkvhub|hdhub\w*|vegamovies|katmoviehd|moviesmod|filmyzilla|filmywap|pahe|psa|tamilblasters|tamilmv|bollyflix|moviesflix|extramovies|skymovieshd|mlwbd|cinevood|telly|desire)$/i;
+
 /**
  * Cut a parsed series name at the first token that is clearly not part of the show name:
  * a stray season tag (S02), a release tag (DS4K, AAC5, 10Bi, TVF) or anything after it.
@@ -297,7 +301,9 @@ export function seriesCoreTitle(title: string): { title: string; season: number 
     const w = words[i].replace(/[^\p{L}\p{N}]/gu, "");
     const seasonTag = /^s(\d{1,2})$/i.exec(w);
     const mixed = /\d/.test(w) && /\p{L}/u.test(w);
-    if (seasonTag || mixed || SERIES_NAME_NOISE.test(w)) {
+    // Uploader/site tags: "mkvCinema", "iBOMMA" (lowercase then uppercase) or a known release site.
+    const uploaderTag = /^\p{Ll}+\p{Lu}/u.test(w) || UPLOADER_TAGS.test(w);
+    if (seasonTag || mixed || uploaderTag || SERIES_NAME_NOISE.test(w)) {
       if (seasonTag) season = Number(seasonTag[1]);
       return { title: words.slice(0, i).join(" "), season };
     }
@@ -634,4 +640,35 @@ export function planSeriesFix(row: SeriesFixInput, siblingSeasons: number[] = []
   return Object.keys(patch).length
     ? { action: "fix", patch, reason: null }
     : { action: "ok", patch: null, reason: null };
+}
+
+export interface UploadIdentity {
+  /** True when the upload is clearly a web-series file (has a season tag or is a combined pack). */
+  isSeries: boolean;
+  /** Clean show name for TMDB lookups ("Mirzapur" from "Mirzapur DS4K AAC5 S01 Combined"). */
+  seriesTitle: string | null;
+  season: number | null;
+  episode_start: number | null;
+  episode_end: number | null;
+  combined: boolean;
+}
+
+/**
+ * Decide whether an uploaded file is a web series before TMDB is asked.
+ * "Star Wars Episode 4" (episode number, no season, not combined) is left undecided (isSeries=false)
+ * so the old movie+TV search still runs for it.
+ */
+export function uploadIdentity(name: string): UploadIdentity {
+  const smart = parseSmart(name);
+  const core = seriesCoreTitle(smart.title);
+  const season = smart.season ?? core.season;
+  const isSeries = smart.kind === "series" && (season !== null || smart.combined) && core.title.length >= 2;
+  return {
+    isSeries,
+    seriesTitle: isSeries ? core.title : null,
+    season,
+    episode_start: smart.episode_start,
+    episode_end: smart.episode_end,
+    combined: smart.combined,
+  };
 }

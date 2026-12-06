@@ -123,12 +123,16 @@ export async function tmdbDetailById(id: number): Promise<VerifiedMetadata | nul
 
 /** Auto-verify: search movie + tv, pick the best confident match. */
 /** Progressive fallback: drop trailing words until TMDB finds something. */
-export async function tmdbVerify(query: string, yearHint?: number | null): Promise<VerifiedMetadata | null> {
+export async function tmdbVerify(
+  query: string,
+  yearHint?: number | null,
+  opts: { only?: "Movie" | "TV" } = {},
+): Promise<VerifiedMetadata | null> {
   const words = query.replace(/[._]+/g, " ").trim().split(/\s+/).filter(Boolean);
   for (let n = words.length; n >= 1 && n >= Math.min(words.length, 1); n--) {
     const q = words.slice(0, n).join(" ");
     if (n < words.length && q.length < 3) break;
-    const r = await tmdbVerifyOnce(q, yearHint);
+    const r = await tmdbVerifyOnce(q, yearHint, opts.only);
     if (r) return r;
     if (words.length - n >= 3) break;
   }
@@ -138,6 +142,7 @@ export async function tmdbVerify(query: string, yearHint?: number | null): Promi
 async function tmdbVerifyOnce(
   query: string,
   yearHint?: number | null,
+  only?: "Movie" | "TV",
 ): Promise<VerifiedMetadata | null> {
   const cleaned = query.replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
   if (!cleaned) return null;
@@ -146,8 +151,8 @@ async function tmdbVerifyOnce(
   if (yearHint) params.year = yearHint;
 
   const [movieRes, tvRes] = await Promise.all([
-    tmdbGet<any>("/search/movie", params),
-    tmdbGet<any>("/search/tv", { query: cleaned, language: "en-US", include_adult: false }),
+    only === "TV" ? Promise.resolve(null) : tmdbGet<any>("/search/movie", params),
+    only === "Movie" ? Promise.resolve(null) : tmdbGet<any>("/search/tv", { query: cleaned, language: "en-US", include_adult: false }),
   ]);
 
   type Cand = { id: number; kind: "Movie" | "TV"; title: string; orig: string; year: string | null; score: number; popularity: number; raw: any };
@@ -249,6 +254,19 @@ async function tmdbSearchOnce(query: string, maxResults: number): Promise<TMDBMa
     releaseDate: m.release_date || "",
     mediaType: "Movie" as const,
   }));
+}
+
+/** TV-only options for a series upload: full name first, then shorter prefixes ("Mirzapur Extra" → "Mirzapur"). */
+export async function tmdbSearchTvProgressive(query: string, maxResults = 5): Promise<TMDBMatch[]> {
+  const words = query.replace(/[._]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const tries = [words.length, ...[3, 2, 1].filter((n) => n < words.length)];
+  for (const n of tries) {
+    const q = words.slice(0, n).join(" ");
+    if (n < words.length && q.length < 3) continue;
+    const r = await tmdbSearchTvMultiple(q, maxResults);
+    if (r.length) return r;
+  }
+  return [];
 }
 
 /** Search TV shows and include season count plus the next announced episode date. */
