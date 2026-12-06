@@ -2,3 +2,8 @@
 - [x] Add TV-series TMDB search/detail helpers for request buttons and season completeness checks.
 - [x] Add grouped series/season search views, quality filters, single-episode delivery, and one-tap season delivery.
 - [x] Add admin series availability status and verify relevant tests/build output.
+- [x] Audit covers series files without a full SxxEyy tag (Season N, S02, Episode 5, E05, 1x05, complete series).
+- [x] Audit Apply also normalizes title/season/episode/quality/language tags, with a backup per row.
+- [x] Audit batches stay inside the Cloudflare subrequest limit and resume from the last finished row.
+- [x] Rollback only marks rows restored when they really were; re-upload rollback reopens the re-upload item.
+- [x] Removed chatLogs.json and banned.json (user data) from the repo and added them to .gitignore.
