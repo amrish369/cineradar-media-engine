@@ -74,19 +74,31 @@ interface SeriesHit {
   consumed: string[];
 }
 
+/**
+ * Unwrap bracketed episode lists so the season tag next to them is read:
+ * "S03 [E01 E04]" → "S03 E01 E04", "S01 (EP01-08)" → "S01 EP01-08".
+ * Brackets with anything else inside (uploader tags) are left for the title cleaner.
+ */
+function unwrapEpisodeBrackets(text: string): string {
+  return text.replace(
+    /[[(]\s*((?:E|EP|EPS|EPISODES?)\s*\d{1,3}(?:\s*(?:[-–—~&,]|\s+to\s+|\s)\s*(?:E|EP)?\s*\d{1,3})*)\s*[\])]/gi,
+    " $1 ",
+  );
+}
+
 function detectSeries(text: string): SeriesHit | null {
-  const t = text;
+  const t = unwrapEpisodeBrackets(text);
   const combinedWord = /\b(combined|complete|full\s*season|all\s*episodes?|batch)\b/i.test(t);
 
   const patterns: Array<{ re: RegExp; map: (m: RegExpMatchArray) => SeriesHit }> = [
     // S01 E01 04 / S01 EP 01 04 — space-separated episode range (no dash)
     {
-      re: /\bS\s*(\d{1,2})\s*[.\-_ ]*\s*(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s+(\d{1,3})\b/i,
+      re: /\bS\s*(\d{1,2})\s*[.\-_ ]*\s*(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s+(?:E|EP)?\s*(\d{1,3})\b/i,
       map: (m) => ({ season: +m[1], ep_start: +m[2], ep_end: +m[3], combined: true, consumed: [m[0]] }),
     },
     // E05 10 / EP 01 04 — episode range without season and without dash
     {
-      re: /\b(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s+(\d{1,3})\b/i,
+      re: /\b(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s+(?:E|EP)?\s*(\d{1,3})\b/i,
       map: (m) => ({ season: null, ep_start: +m[1], ep_end: +m[2], combined: true, consumed: [m[0]] }),
     },
     // S01E01-E08 / S01 EP 01 - 08 / S02EP01 / S01 E01
@@ -202,7 +214,9 @@ function cleanTitleText(s: string): string {
 /** Parse a caption / filename into structured metadata. */
 export function parseSmart(raw: string, fileName?: string | null): SmartMeta {
   const source = cleanRawText(raw) || cleanRawText(fileName || "");
-  let s = source.replace(/\.(mkv|mp4|avi|webm|mov|m4v)\b/gi, " ");
+  let s = unwrapEpisodeBrackets(source.replace(/\.(mkv|mp4|avi|webm|mov|m4v)\b/gi, " "))
+    // "1080p 10bit WE mkv": a bare "WE" after encode tags is a WEB source tag, not part of the name.
+    .replace(/\b((?:\d{3,4}p|4k|10\s?bit|8\s?bit|x26[45]|h\s?26[45]|hevc|hdr|sdr)\s+)WE(?=\s|$)/gi, "$1");
 
   const series = detectSeries(s);
   if (series) for (const c of series.consumed) s = s.replace(c, " ");
