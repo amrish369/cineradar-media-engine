@@ -77,7 +77,7 @@ export async function planFor(
   return planSeriesFix(row, siblings);
 }
 
-function applyPatchFields(row: FixRow, patch: NonNullable<SeriesFixPlan["patch"]>) {
+export function applyPatchFields(row: FixRow, patch: NonNullable<SeriesFixPlan["patch"]>) {
   const update: Record<string, unknown> = { ...patch };
   if (patch.title) {
     update.search_text = buildSearchText({

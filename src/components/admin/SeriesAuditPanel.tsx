@@ -196,6 +196,7 @@ export function SeriesAuditPanel() {
           />
           <Stat label="Invalid" value={counts.invalid} cls={STATUS_STYLE.invalid} />
           <Stat label="file_id repaired" value={counts.repaired} />
+          <Stat label="Metadata fixed" value={counts.metadata_fixed ?? 0} />
           <Stat label="Added to re-upload" value={counts.reupload_added} />
           <Stat label="Checked" value={counts.checked} />
           <Stat label="Movies skipped" value={counts.skipped_movies} />

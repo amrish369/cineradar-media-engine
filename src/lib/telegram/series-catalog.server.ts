@@ -1,14 +1,15 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { groupSeriesCatalog, type SeriesCatalogEntry, type SeriesCatalogRow } from "./smart-parse.server";
+import { EPISODE_REGEX, SERIES_OR_FILTER, STRONG_SERIES_REGEX } from "./series-filters";
 
-/** PostgREST filters that split the `movies` table into web-series files and movies. */
-const EPISODE_REGEX = "s[0-9][0-9]? ?e[0-9]";
-export const SERIES_OR_FILTER = `media_type.ilike.tv*,media_type.ilike.*series*,title.imatch.${EPISODE_REGEX},title.ilike.*combined*`;
+export { SERIES_OR_FILTER, SERIES_TITLE_REGEXES } from "./series-filters";
 export const MOVIE_OR_FILTER = "media_type.is.null,and(media_type.not.ilike.tv*,media_type.not.ilike.*series*)";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function onlyMovies<Q extends { or: (f: string) => Q; not: (c: string, op: string, v: string) => Q }>(q: Q): Q {
-  return q.or(MOVIE_OR_FILTER).not("title", "imatch", EPISODE_REGEX).not("title", "ilike", "%combined%");
+  let out = q.or(MOVIE_OR_FILTER).not("title", "imatch", EPISODE_REGEX).not("title", "ilike", "%combined%");
+  for (const re of STRONG_SERIES_REGEX) out = out.not("title", "imatch", re);
+  return out;
 }
 
 type CatalogRow = SeriesCatalogRow & { storage_message_id?: number | null };

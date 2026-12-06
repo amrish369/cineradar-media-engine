@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- new audit tables and Telegram API payloads are untyped JSON */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { normalizeSeriesName, parseSeriesCatalogFile } from "./smart-parse.server";
-import { FIX_COLUMNS, planFor, type FixRow } from "./series-fix.server";
+import { applyPatchFields, FIX_COLUMNS, planFor, type FixRow } from "./series-fix.server";
 import { SERIES_OR_FILTER } from "./series-catalog.server";
 import { activeBotToken, checkFileId, probeStorageMessage } from "./telegram-file.server";
 import {
@@ -18,7 +18,9 @@ const db = supabaseAdmin as any;
 
 /** Cloudflare Workers allow ~50 subrequests per call: each row costs up to 3 Telegram calls. */
 export const AUDIT_BATCH = 10;
-const AUDIT_COLUMNS = `${FIX_COLUMNS},file_id,file_kind,file_size,storage_chat_id,storage_message_id,audit_status,created_at`;
+/** Stop a batch early (and resume from the last finished row) once this many calls are spent. */
+const SUBREQUEST_BUDGET = 38;
+const AUDIT_COLUMNS = `${FIX_COLUMNS},search_text,file_id,file_kind,file_size,storage_chat_id,storage_message_id,audit_status,created_at`;
 
 type AuditRow = FixRow & {
   file_id: string | null;
@@ -36,6 +38,7 @@ export interface AuditCounts {
   unverified: number;
   invalid: number;
   repaired: number;
+  metadata_fixed: number;
   skipped_movies: number;
   reupload_added: number;
 }
@@ -47,6 +50,7 @@ const EMPTY_COUNTS: AuditCounts = {
   unverified: 0,
   invalid: 0,
   repaired: 0,
+  metadata_fixed: 0,
   skipped_movies: 0,
   reupload_added: 0,
 };
@@ -191,27 +195,62 @@ export async function runAuditBatch(runId: number, email: string | null, batchSi
   const budget = { left: 5 };
   const backupBatch = `audit-${runId}`;
 
+  // Rough count of network calls made so far in this invocation (run, rows, fails, token).
+  let spent = 4;
+  let lastDone = run.cursor_id as number;
   for (const row of rows) {
+    // Worst case for one row: sibling lookup, 2 metadata writes, 3 Telegram calls, 2 repair writes, 2 re-upload calls.
+    if (lastDone !== run.cursor_id && spent + 10 > SUBREQUEST_BUDGET) break;
+    const before = budget.left;
     const plan = await planFor(row, siblingCache, budget);
+    spent += before - budget.left;
     if (plan.action === "skip") {
       counts.skipped_movies++;
+      lastDone = row.id;
       continue;
     }
-    const slot = slotOf(row);
     const issues: string[] = [];
-    if (plan.action === "fix")
-      issues.push(
-        `metadata needs normalizing (${Object.keys(plan.patch || {}).join(", ")}): run Fix all`,
-      );
+    if (plan.action === "fix" && plan.patch) {
+      const fields = Object.keys(plan.patch);
+      if (run.dry_run) {
+        counts.metadata_fixed++;
+        issues.push(`metadata will be normalized on Apply (${fields.join(", ")})`);
+      } else {
+        // Apply mode repairs title/season/episode/quality/language tags in place, after a backup.
+        const update = applyPatchFields(row, plan.patch);
+        spent += 2;
+        await backupRows(
+          backupBatch,
+          [row as unknown as Record<string, unknown>],
+          "update",
+          email,
+          Object.keys(update),
+        );
+        const { error: fixErr } = await supabaseAdmin
+          .from("movies")
+          .update(update as any)
+          .eq("id", row.id);
+        if (fixErr) {
+          issues.push(`metadata fix failed: ${fixErr.message}`.slice(0, 200));
+        } else {
+          Object.assign(row, plan.patch);
+          counts.metadata_fixed++;
+          issues.push(`metadata normalized (${fields.join(", ")})`);
+        }
+      }
+    }
+    const slot = slotOf(row);
     if (plan.action === "manual" && plan.reason) issues.push(plan.reason);
     if (!row.tmdb_id) issues.push("TMDB id missing");
     const placeable = plan.action !== "manual" && !!slot;
 
     const file = await checkFileId(token, row.file_id);
+    spent++;
     let storage: Awaited<ReturnType<typeof probeStorageMessage>> | null = null;
     const hasStorageRef = !!(row.storage_chat_id && row.storage_message_id);
     if (file.check !== "ok" && hasStorageRef) {
       storage = await probeStorageMessage(token, row.storage_chat_id!, row.storage_message_id!);
+      spent += 2;
     }
     if (file.check !== "ok" && file.error) issues.push(`getFile: ${file.error}`.slice(0, 200));
     if (storage && storage.check !== "ok" && storage.error)
@@ -227,6 +266,7 @@ export async function runAuditBatch(runId: number, email: string | null, batchSi
     });
 
     if (!run.dry_run && verdict.repairFromStorage && storage?.fileId) {
+      spent += 2;
       await backupRows(backupBatch, [row as unknown as Record<string, unknown>], "update", email, [
         "file_id",
         "file_kind",
@@ -271,9 +311,11 @@ export async function runAuditBatch(runId: number, email: string | null, batchSi
       list.push(row.id);
       statusUpdates.set(verdict.status, list);
       if (verdict.status === "invalid" && slot) {
+        spent += 2;
         if (await addReuploadItem(row, slot, verdict.reasons.join("; "))) counts.reupload_added++;
       }
     }
+    lastDone = row.id;
   }
 
   if (auditRows.length) {
@@ -289,7 +331,7 @@ export async function runAuditBatch(runId: number, email: string | null, batchSi
       .in("id", ids);
   }
 
-  const cursor = rows[rows.length - 1].id;
+  const cursor = lastDone;
   const { data: updated } = await db
     .from("series_audit_runs")
     .update({ cursor_id: cursor, counts })
@@ -546,19 +588,50 @@ export async function rollbackBatch(batchId: string, email: string | null) {
   const failed: number[] = [];
   for (const b of (data ?? []) as any[]) {
     const row = b.row_data as Record<string, unknown>;
-    const res =
-      b.action === "remove"
-        ? await supabaseAdmin.from("movies").upsert(row as any, { onConflict: "id" })
-        : await supabaseAdmin
-            .from("movies")
-            .update(Object.fromEntries(Object.entries(row).filter(([k]) => k !== "id")) as any)
-            .eq("id", b.movie_id);
-    if (res.error) {
+    let ok: boolean;
+    if (b.action === "remove") {
+      const res = await supabaseAdmin.from("movies").upsert(row as any, { onConflict: "id" });
+      ok = !res.error;
+    } else {
+      // A field snapshot can only be restored onto a row that still exists.
+      const res = await supabaseAdmin
+        .from("movies")
+        .update(Object.fromEntries(Object.entries(row).filter(([k]) => k !== "id")) as any)
+        .eq("id", b.movie_id)
+        .select("id");
+      ok = !res.error && (res.data?.length ?? 0) > 0;
+    }
+    if (!ok) {
       failed.push(b.movie_id);
       continue;
     }
     await db.from("movie_backups").update({ restored_at: new Date().toISOString() }).eq("id", b.id);
     restored++;
+  }
+  // Keep the re-upload list in step with what the rollback put back.
+  const reuploadItem = /^reupload-(\d+)-/.exec(batchId);
+  if (reuploadItem && restored > 0) {
+    await db
+      .from("series_reupload")
+      .update({
+        status: "uploaded",
+        resolved_movie_id: null,
+        note: `rolled back (backup ${batchId})`,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", Number(reuploadItem[1]))
+      .eq("status", "resolved");
+  } else if (batchId.startsWith("remove-") && restored > 0) {
+    await db
+      .from("series_reupload")
+      .update({
+        note: `original record restored (backup ${batchId})`,
+        updated_at: new Date().toISOString(),
+      })
+      .in(
+        "movie_id",
+        ((data ?? []) as any[]).map((b) => b.movie_id).filter((id) => !failed.includes(id)),
+      );
   }
   const { logActivity } = await import("@/lib/admin/admin.server");
   await logActivity(email, "series.rollback", { batch_id: batchId, restored, failed });
@@ -728,6 +801,7 @@ export async function finalizeReupload(itemId: number, email: string | null) {
     .maybeSingle();
   const batchId = `reupload-${itemId}-${Date.now()}`;
   let resolvedId = cand.id as number;
+  let candidateKept = false;
   if (original) {
     const orig = original as any;
     await backupRows(batchId, [orig], "update", email, [
@@ -757,7 +831,15 @@ export async function finalizeReupload(itemId: number, email: string | null) {
       .eq("id", orig.id);
     if (upErr) throw new Error(upErr.message);
     const { error: delErr } = await supabaseAdmin.from("movies").delete().eq("id", cand.id);
-    if (delErr) console.error("[reupload] duplicate row not removed", cand.id, delErr.message);
+    if (delErr) {
+      console.error("[reupload] duplicate row not removed", cand.id, delErr.message);
+      candidateKept = true;
+      // The bot must not show the same file twice: hide the leftover row until an admin removes it.
+      await supabaseAdmin
+        .from("movies")
+        .update({ audit_status: "duplicate" } as any)
+        .eq("id", cand.id);
+    }
     resolvedId = orig.id;
   } else {
     await supabaseAdmin
@@ -772,7 +854,9 @@ export async function finalizeReupload(itemId: number, email: string | null) {
       resolved_movie_id: resolvedId,
       updated_at: new Date().toISOString(),
       note: original
-        ? `file moved into #${resolvedId}, duplicate #${cand.id} removed (backup ${batchId})`
+        ? candidateKept
+          ? `file moved into #${resolvedId}; #${cand.id} could not be removed and is hidden as duplicate (backup ${batchId})`
+          : `file moved into #${resolvedId}, duplicate #${cand.id} removed (backup ${batchId})`
         : `new record #${resolvedId} kept`,
     })
     .eq("id", itemId);
