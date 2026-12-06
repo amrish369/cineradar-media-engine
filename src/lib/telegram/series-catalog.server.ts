@@ -42,7 +42,10 @@ export async function listSeriesCatalog(search: string, offset: number, limit: n
     if (page === MAX_PAGES - 1) truncated = true;
   }
 
-  const groups = groupSeriesCatalog(rows);
+  // A→Z (case-insensitive, numbers in natural order) so the admin list reads alphabetically.
+  const groups = groupSeriesCatalog(rows).sort((x, y) =>
+    x.title.localeCompare(y.title, "en", { sensitivity: "base", numeric: true }) || (x.year ?? 0) - (y.year ?? 0),
+  );
   const shows = groups.slice(offset, offset + limit).map((g) => {
     const bySeason = new Map<number | null, SeriesCatalogEntry<CatalogRow>[]>();
     for (const f of g.files) {
