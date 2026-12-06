@@ -303,7 +303,13 @@ type CatalogShow = {
   seasons: { season: number | null; label: string; episodes: number; hasCombined: boolean; files: CatalogFile[] }[];
 };
 
-const PAGE = 20;
+// Full scroll: saari series ek saath load hoti hain (A→Z), pagination nahi.
+const ALL = 5000;
+
+function letterOf(title: string): string {
+  const c = title.trim().charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : "#";
+}
 
 function SeriesCatalog() {
   const qc = useQueryClient();
@@ -312,14 +318,13 @@ function SeriesCatalog() {
   const upd = useServerFn(updateMovieAdmin);
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
-  const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState<CatalogFile | null>(null);
 
   const { data, isFetching, error } = useQuery({
-    queryKey: ["admin", "series-catalog", search, offset],
-    queryFn: () => list({ data: { search, offset, limit: PAGE } }),
+    queryKey: ["admin", "series-catalog", search],
+    queryFn: () => list({ data: { search, offset: 0, limit: ALL } }),
     staleTime: 30_000,
   });
   const shows = (data?.shows ?? []) as CatalogShow[];
@@ -356,7 +361,7 @@ function SeriesCatalog() {
   return (
     <>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <form className="flex gap-2 w-full max-w-md" onSubmit={(e) => { e.preventDefault(); setSearch(input.trim()); setOffset(0); }}>
+        <form className="flex gap-2 w-full max-w-md" onSubmit={(e) => { e.preventDefault(); setSearch(input.trim()); }}>
           <div className="relative flex-1">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input className="pl-9" placeholder="Search series…" value={input} onChange={(e) => setInput(e.target.value)} />
@@ -371,15 +376,28 @@ function SeriesCatalog() {
         </div>
       </div>
       {data?.truncated && <p className="text-xs text-amber-700">Library bahut badi hai, sirf pehli 25,000 series files dikh rahi hain. Search se narrow karo.</p>}
+      {shows.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {[...new Set(shows.map((s) => letterOf(s.title)))].map((l) => (
+            <a key={l} href={`#series-letter-${l}`} className="rounded border px-2 py-0.5 text-xs font-medium hover:bg-muted">{l}</a>
+          ))}
+        </div>
+      )}
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {isFetching && !shows.length && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!isFetching && !error && shows.length === 0 && <p className="text-sm text-muted-foreground">Koi webseries nahi mili.</p>}
 
       <div className="space-y-2">
-        {shows.map((show) => {
+        {shows.map((show, i) => {
           const isOpen = open.has(show.key);
+          const letter = letterOf(show.title);
+          const newLetter = i === 0 || letterOf(shows[i - 1].title) !== letter;
           return (
-            <Card key={show.key} className="overflow-hidden">
+            <div key={show.key} id={`series-letter-${letter}`} className={newLetter ? "scroll-mt-16 md:scroll-mt-2" : undefined}>
+            {newLetter && (
+              <div className="sticky top-14 md:top-0 z-10 bg-background/95 backdrop-blur px-1 pt-3 pb-1 text-sm font-bold text-primary">{letter}</div>
+            )}
+            <Card className="overflow-hidden">
               <button type="button" className="w-full flex items-center gap-3 p-3 text-left hover:bg-muted/40"
                 onClick={() => toggle(open, show.key, setOpen)}>
                 {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
@@ -433,17 +451,11 @@ function SeriesCatalog() {
                 </div>
               )}
             </Card>
+            </div>
           );
         })}
       </div>
 
-      {total > PAGE && (
-        <div className="flex justify-between items-center text-sm">
-          <Button variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Prev</Button>
-          <span className="text-muted-foreground">{offset + 1}–{Math.min(offset + PAGE, total)} of {total}</span>
-          <Button variant="outline" size="sm" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
-        </div>
-      )}
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent>

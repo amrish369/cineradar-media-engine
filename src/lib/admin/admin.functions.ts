@@ -955,7 +955,7 @@ export const markSeriesFileAsMovie = createServerFn({ method: "POST" })
 export const listSeriesCatalogAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { search?: string; offset?: number; limit?: number }) =>
-    z.object({ search: z.string().max(200).default(""), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).default(20) }).parse(d)
+    z.object({ search: z.string().max(200).default(""), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(5000).default(5000) }).parse(d)
   )
   .handler(async ({ context, data }) => {
     await assertAdmin(context.claims);
