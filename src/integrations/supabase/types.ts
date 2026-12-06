@@ -318,7 +318,6 @@ export type Database = {
       }
       movies: {
         Row: {
-          audit_status: string | null
           added_by: number | null
           aliases: string[] | null
           auto_indexed: boolean
@@ -348,7 +347,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          audit_status?: string | null
           added_by?: number | null
           aliases?: string[] | null
           auto_indexed?: boolean
@@ -377,7 +375,6 @@ export type Database = {
           year?: number | null
         }
         Update: {
-          audit_status?: string | null
           added_by?: number | null
           aliases?: string[] | null
           auto_indexed?: boolean
@@ -466,11 +463,6 @@ export type Database = {
       }
       requests: {
         Row: {
-          episode: number | null
-          kind: string
-          season: number | null
-          series_key: string | null
-          tmdb_id: number | null
           created_at: string
           fulfilled_at: string | null
           id: number
@@ -481,11 +473,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          episode?: number | null
-          kind?: string
-          season?: number | null
-          series_key?: string | null
-          tmdb_id?: number | null
           created_at?: string
           fulfilled_at?: string | null
           id?: number
@@ -495,11 +482,6 @@ export type Database = {
           username?: string | null
         }
         Update: {
-          episode?: number | null
-          kind?: string
-          season?: number | null
-          series_key?: string | null
-          tmdb_id?: number | null
           created_at?: string
           fulfilled_at?: string | null
           id?: number
