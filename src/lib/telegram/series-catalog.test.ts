@@ -48,3 +48,38 @@ describe("web-series catalog helpers", () => {
     expect(chooseSeriesDeliveryEntries(entries, "480p").map((entry) => entry.row.id)).toEqual([1]);
   });
 });
+describe("series grouping across messy file names", () => {
+  it("shows one Panchayat button with every file inside", () => {
+    const groups = groupSeriesCatalog([
+      { id: 1, title: "Panchayat S04E01 1080p Hindi", year: 2026, media_type: "TV" },
+      { id: 2, title: "Panchayat S02 10Bit E03 1080p", year: null, media_type: "TV" },
+      { id: 3, title: "Panchayat S03 DS4K SDR 5.1 E02", year: 2024, media_type: "TV" },
+      { id: 4, title: "Panchayat S04E02 AAC5.1 1080p", year: 2026, media_type: "TV" },
+      { id: 5, title: "Panchayat S04E03 AV1 OPUS 2.0", year: null, media_type: "TV" },
+      { id: 6, title: "Panchayat S04E04 DS4K WEBRip", year: 2026, media_type: "TV" },
+      { id: 7, title: "Panchayat S01 TVF E05", year: 2020, media_type: "TV" },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.title).toBe("Panchayat");
+    expect(groups[0]?.year).toBe(2020);
+    expect(groups[0]?.files).toHaveLength(7);
+    const seasons = new Set(groups[0]?.files.map((f) => f.season));
+    expect([...seasons].sort()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps different shows with the same name apart when TMDB ids differ", () => {
+    const groups = groupSeriesCatalog([
+      { id: 1, title: "The Office S01E01", year: 2001, tmdb_id: 2996, media_type: "TV" },
+      { id: 2, title: "The Office S01E01", year: 2005, tmdb_id: 2316, media_type: "TV" },
+    ]);
+    expect(groups).toHaveLength(2);
+  });
+
+  it("does not cut real names", () => {
+    const groups = groupSeriesCatalog([
+      { id: 1, title: "The 100 S01E01", year: 2014, media_type: "TV" },
+      { id: 2, title: "Kota Factory S02E01", year: 2021, media_type: "TV" },
+    ]);
+    expect(groups.map((g) => g.title).sort()).toEqual(["Kota Factory", "The 100"]);
+  });
+});
