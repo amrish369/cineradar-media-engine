@@ -281,9 +281,35 @@ function isExplicitMovie(row: SeriesCatalogRow): boolean {
   return /^movie$/i.test(`${row.media_type || ""}`.trim());
 }
 
+/** Release/encode tags that leak into series names ("Panchayat S03 DS4K SDR", "Panchayat TVF"). */
+const SERIES_NAME_NOISE =
+  /^(?:sdr|hdr\d*|dv|dovi|webri?p?|webri|web|tvf|opus|av1|aac\d*|ddp?\d*|eac3|ac3|atmos|10bi?t?|8bi?t?|hevc|x26[45]|h26[45]|nf|amzn|zee5|sonyliv|jiocinema|jc|hs|dsnp|mx|org|rip|hq|esubs?|msubs?|dual|multi|audio|uncut|proper|repack)$/i;
+
+/**
+ * Cut a parsed series name at the first token that is clearly not part of the show name:
+ * a stray season tag (S02), a release tag (DS4K, AAC5, 10Bi, TVF) or anything after it.
+ * Returns the season number when a stray "S02" tag is found.
+ */
+export function seriesCoreTitle(title: string): { title: string; season: number | null } {
+  const words = title.split(/\s+/).filter(Boolean);
+  let season: number | null = null;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i].replace(/[^\p{L}\p{N}]/gu, "");
+    const seasonTag = /^s(\d{1,2})$/i.exec(w);
+    const mixed = /\d/.test(w) && /\p{L}/u.test(w);
+    if (seasonTag || mixed || SERIES_NAME_NOISE.test(w)) {
+      if (seasonTag) season = Number(seasonTag[1]);
+      return { title: words.slice(0, i).join(" "), season };
+    }
+  }
+  return { title, season };
+}
+
 /** Parse one stored file's series identity and episode range. */
 export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(row: T): SeriesCatalogEntry<T> | null {
-  const parsed = parseSmart(row.title);
+  const raw = parseSmart(row.title);
+  const core = seriesCoreTitle(raw.title);
+  const parsed = { ...raw, title: core.title, season: raw.season ?? core.season };
   const isTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(`${row.media_type || row.type || ""}`.trim());
   if (parsed.kind !== "series" && !isTv) return null;
   // "Star Wars Episode 4" style movie titles: a TMDB movie match without a season tag is not a series file.
@@ -335,21 +361,24 @@ export function groupSeriesCatalog<T extends SeriesCatalogRow>(rows: T[]): Serie
     group.files.push(entry);
   }
 
-  // Files of one show often differ only by a missing year or share a TMDB id under
-  // slightly different names: fold those into the single matching group.
-  const all = [...groups.values()];
+  // One show is often stored under several years (upload year, wrong TMDB match) or a
+  // shared TMDB id with slightly different names: fold those into one group. Same-name
+  // groups stay apart only when they carry two different TMDB ids (a remake, say).
+  const all = [...groups.values()].sort((a, b) => b.files.length - a.files.length);
   const merged = new Set<SeriesCatalogGroup<T>>();
   for (const group of all) {
     if (merged.has(group)) continue;
     const name = normalizeSeriesName(group.title);
     const target = all.find((other) => other !== group && !merged.has(other) && (
       (group.tmdb_id !== null && other.tmdb_id === group.tmdb_id) ||
-      (group.year === null && other.year !== null && normalizeSeriesName(other.title) === name &&
-        all.filter((g) => g.year !== null && normalizeSeriesName(g.title) === name).length === 1)
+      (normalizeSeriesName(other.title) === name &&
+        (group.tmdb_id === null || other.tmdb_id === null || group.tmdb_id === other.tmdb_id))
     ));
     if (!target) continue;
     target.files.push(...group.files);
     if (!target.tmdb_id && group.tmdb_id) target.tmdb_id = group.tmdb_id;
+    // Show the first-aired year: the earliest year any file of the show carries.
+    if (group.year !== null && (target.year === null || group.year < target.year)) target.year = group.year;
     merged.add(group);
   }
 
