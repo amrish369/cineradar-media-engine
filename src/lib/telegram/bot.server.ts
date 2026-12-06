@@ -11,6 +11,7 @@ import {
   sortSeriesEntries,
   type SeriesCatalogEntry,
   type SeriesCatalogGroup,
+  uploadIdentity,
   withSeriesTag,
 } from "./smart-parse.server";
 import {
@@ -32,6 +33,8 @@ import {
   tmdbSearchByTitle,
   tmdbSearchMultiple,
   tmdbSearchTvMultiple,
+  tmdbSearchTvProgressive,
+  tmdbTvDetailById,
   tmdbTvSeasonInfo,
   tmdbTvReleasedSeasons,
   tmdbVerify,
@@ -1080,10 +1083,19 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
   const cleanName = reparsed.name || stripJunk(pend.name) || pend.name.trim();
   const yearHint = yearNum && Number.isFinite(yearNum) ? yearNum : reparsed.year;
 
+  // Web series (S01 / S01E05 / Combined) → sirf TV search, show ka saaf naam ("Mirzapur") se.
+  // Release tags (DS4K, AAC5, mkvCinema) TMDB query aur title dono se hat jaate hain.
+  const ident = uploadIdentity(`${cleanName} ${pend.name}`);
+  const isSeries = ident.isSeries && !!ident.seriesTitle;
+  const tmdbQuery = isSeries ? ident.seriesTitle! : cleanName;
+
   // Auto TMDB verification
   let verified: Awaited<ReturnType<typeof tmdbVerify>> = null;
   try {
-    verified = await tmdbVerify(cleanName, yearHint);
+    // Series ke liye year hint nahi: file ka year aksar season ka hota hai, show ka nahi.
+    verified = isSeries
+      ? await tmdbVerify(tmdbQuery, null, { only: "TV" })
+      : await tmdbVerify(cleanName, yearHint);
     if (verified && verified.confidence < 0.85) verified = null; // weak → admin picks
   } catch (e) {
     console.error("[tmdbVerify]", (e as Error).message);
@@ -1091,7 +1103,9 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
 
   const finalTitle = verified?.title
     ? withSeriesTag(verified.title, `${cleanName} ${pend.name}`)
-    : cleanName;
+    : isSeries
+      ? withSeriesTag(tmdbQuery, `${cleanName} ${pend.name}`)
+      : cleanName;
   const finalYear = verified?.year ?? yearHint ?? null;
   const finalLang = pend.language ?? reparsed.language ?? verified?.language ?? null;
   const aliases = generateAliases(finalTitle, verified?.original_title || null);
@@ -1123,7 +1137,7 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
     overview: verified?.overview ?? null,
     genres: verified?.genres ?? null,
     runtime: verified?.runtime ?? null,
-    media_type: verified?.media_type ?? null,
+    media_type: verified?.media_type ?? (isSeries ? "TV" : null),
     aliases,
     search_text: searchText,
     tmdb_verified: !!verified,
@@ -1145,8 +1159,8 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
 
   const sizeLabel = fmtSize(pend.file_size);
   const caption =
-    `✅ *Movie Saved!*\n\n` +
-    `🎬 ${escapeMarkdown(pend.name)} (${yearNum || "?"})\n` +
+    (isSeries ? `✅ *Web Series Saved!*\n\n📺 ` : `✅ *Movie Saved!*\n\n🎬 `) +
+    `${escapeMarkdown(finalTitle)} (${finalYear || "?"})\n` +
     `🌐 ${pend.language || "N/A"} | 📺 ${finalQuality || "N/A"}` +
     (sizeLabel ? ` | 💾 ${sizeLabel}` : "") + `\n` +
     `🆔 ID: \`${inserted.id}\``;
@@ -1158,21 +1172,28 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
   // TMDB match nahi mila → admin ko TMDB options ke buttons
   if (!verified) {
     try {
-      const opts = await tmdbSearchMultiple(cleanName, 5);
+      // Series upload → sirf web series (TV) options; movie upload → movie options.
+      const opts = isSeries
+        ? await tmdbSearchTvProgressive(tmdbQuery, 5)
+        : await tmdbSearchMultiple(cleanName, 5);
+      const kind = isSeries ? "TV" : "Movie";
+      const icon = isSeries ? "📺" : "🎬";
+      const what = isSeries ? "web series" : "movie";
       if (opts.length) {
         const okb = new InlineKeyboard();
         for (const o of opts) {
-          const key = await storePayload({ movieId: inserted.id, tmdbId: o.tmdbId });
-          okb.text(`🎬 ${o.title} (${o.year}) • ${o.language}`.slice(0, 60), `tmfix_${key}`).row();
+          const key = await storePayload({ movieId: inserted.id, tmdbId: o.tmdbId, kind });
+          const seasons = isSeries && o.seasonCount ? ` • ${o.seasonCount} season` : "";
+          okb.text(`${icon} ${o.title} (${o.year}) • ${o.language}${seasons}`.slice(0, 60), `tmfix_${key}`).row();
         }
         okb.text("✏️ Jaisa hai waisa rakhein", "dismiss_post");
         await ctx.reply(
-          `⚠️ TMDB par exact match nahi mila: "${cleanName}"\nSahi movie chuniye — title/year/poster auto-fix ho jayega:`,
+          `⚠️ TMDB par exact match nahi mila: "${tmdbQuery}"\nSahi ${what} chuniye — title/year/poster auto-fix ho jayega:`,
           { reply_markup: okb },
         );
       } else {
         await ctx.reply(
-          `⚠️ TMDB par "${cleanName}" nahi mila.\n\n✍️ Sahi naam type karne ke liye: /edit ${inserted.id}\n(Naya naam dete hi TMDB match ke buttons aa jayenge.)`,
+          `⚠️ TMDB par ${what} "${tmdbQuery}" nahi mila.\n\n✍️ Sahi naam type karne ke liye: /edit ${inserted.id}\n(Naya naam dete hi TMDB match ke buttons aa jayenge.)`,
         );
       }
     } catch (e) {
@@ -2440,7 +2461,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         `✅ *File Received — Normal Upload*` +
         (sizeLabel ? ` (${sizeLabel})` : "") +
         (autoQual ? ` → 📺 Auto-detected: *${autoQual}*` : "") +
-        `\n\n📝 *Step 1/3:* Movie ka naam type karein:\n\n` +
+        `\n\n📝 *Step 1/3:* Movie / Web Series ka naam type karein (series ho to S01E01 ya S01 Combined bhi likhein):\n\n` +
         `_Tip: \`/fastupload on\` se caption-based one-shot upload enable hota hai._`,
         { parse_mode: "Markdown" }
       );
@@ -3283,7 +3304,10 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       if (!isAdmin(uid)) return ctx.answerCallbackQuery({ text: "❌ Admin only" });
       const p = await consumePayload(data.slice("tmfix_".length));
       if (!p) return ctx.answerCallbackQuery({ text: "⌛ Option expire ho gaya", show_alert: true });
-      const meta = await tmdbDetailById(Number(p.tmdbId));
+      // Purane buttons (bina kind) movie the; naye series buttons "TV" bhejte hain.
+      const meta = p.kind === "TV"
+        ? await tmdbTvDetailById(Number(p.tmdbId))
+        : await tmdbDetailById(Number(p.tmdbId));
       const cur = await fetchMovieById(Number(p.movieId));
       if (!meta || !cur) return ctx.answerCallbackQuery({ text: "❌ TMDB/movie nahi mili", show_alert: true });
       const fixedTitle = withSeriesTag(meta.title, cur.title);
@@ -3319,9 +3343,11 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const m = await fetchMovieById(id);
       if (!m) return ctx.answerCallbackQuery({ text: "❌ Movie not found" });
       try {
+        const isSeriesFile = !!parseSeriesCatalogFile(m as any);
         await sendMovieFile(ctx.api, CHANNEL(), m, {
           caption:
-            `🎬 *New Movie Added!*\n\n${escapeMarkdown(m.title)} (${m.year || "?"})\n` +
+            (isSeriesFile ? `📺 *New Web Series Added!*\n\n` : `🎬 *New Movie Added!*\n\n`) +
+            `${escapeMarkdown(m.title)} (${m.year || "?"})\n` +
             `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}\n\n📥 Use the bot to download!\n` +
             `⚡ *3x Fast Download ke liye website par ek baar visit karein!*`,
           parse_mode: "Markdown",
