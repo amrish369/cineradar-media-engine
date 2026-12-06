@@ -323,6 +323,7 @@ type SeriesCatalogPayload = {
 };
 
 const SERIES_EPISODE_PAGE_SIZE = 24;
+const SERIES_COMBINED_MAX = 40;
 
 /** Rows the audit marked as unavailable or duplicate stay out of the bot's series views. */
 function visibleSeriesRows<T extends { audit_status?: string | null }>(rows: T[]): T[] {
@@ -575,8 +576,12 @@ async function renderSeriesSeasonView(
 
   if (currentPage === 1 && combinedEntries.length) {
     keyboard.text("📦 Combined / Full season", "noop").row();
-    for (const entry of combinedEntries.slice(0, 6)) keyboard.text(seriesEntryButtonLabel(entry), `send_${entry.row.id}`).row();
-    if (combinedEntries.length > 6) keyboard.text(`… +${combinedEntries.length - 6} combined file(s)`, "noop").row();
+    // Saari combined files dikhao (pehle sirf 6 dikhti thi aur "+N" button kuch nahi kholta tha).
+    // Telegram ek message mein 100 buttons tak allow karta hai; 40 ke baad quality filter se chhota karo.
+    for (const entry of combinedEntries.slice(0, SERIES_COMBINED_MAX)) keyboard.text(seriesEntryButtonLabel(entry), `send_${entry.row.id}`).row();
+    if (combinedEntries.length > SERIES_COMBINED_MAX) {
+      keyboard.text(`+${combinedEntries.length - SERIES_COMBINED_MAX} aur — upar quality chunein`, "noop").row();
+    }
   }
 
   if (shownEpisodes.length) {
