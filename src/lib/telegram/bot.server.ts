@@ -103,6 +103,7 @@ import { parseCaption as parseCaptionClean, requestMatchesMovie, stripJunk } fro
 import { tmdbDetailById } from "./tmdb.server";
 import { planEpisodeButtons, planSeasonButtons } from "./series-audit";
 import { createSeriesRequest, handleSeriesFileIndexed, type SeriesRequestRow } from "./series-requests.server";
+import { parseReferralStart, referralLink } from "./referral";
 
 // ─── helpers ────────────────────────────────────────────────
 function sanitize(s: string | undefined): string {
@@ -1352,6 +1353,21 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
       await ctx.reply("🚫 You are banned.").catch(() => {});
       return;
     }
+    // Referral: capture "/start ref_<id>" before the join gate, so a new user is credited
+    // even when they first have to join the groups. Only brand-new users count.
+    const referrerId = ctx.chat?.type === "private" ? parseReferralStart(ctx.message?.text) : null;
+    if (referrerId) {
+      try {
+        const { recordReferral } = await import("./referral.server");
+        const total = await recordReferral(uid, referrerId);
+        if (total !== null) {
+          await ctx.api.sendMessage(
+            referrerId,
+            `🎉 Aapke invite link se ek naya user bot se juda!\n👥 Total invites: ${total}\n\n/refer se apne stats dekho.`,
+          ).catch(() => {});
+        }
+      } catch (e) { console.error("[REFERRAL]", (e as Error).message); }
+    }
     if (isAdmin(uid)) return next();
     // Daily digest is now sent only by the morning cron (digest.server.ts), never on user messages.
     void maybeSendDailyDigest;
@@ -1640,6 +1656,30 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     }
     return tempReply(ctx, answer || "🤖 AI abhi busy hai, thodi der baad try karo.", { reply_markup: kb });
   });
+
+  const referCommand = async (ctx: Context) => {
+    const uid = ctx.from?.id;
+    if (!uid) return;
+    if (ctx.chat?.type !== "private") {
+      return ctx.reply("Apna invite link lene ke liye bot ko DM mein /refer bhejein.").catch(() => {});
+    }
+    const link = referralLink(meName(ctx), uid);
+    let stats = { referred: 0, started: 0, joined_group: 0, active: 0 };
+    try {
+      const { referralStatsFor } = await import("./referral.server");
+      stats = await referralStatsFor(uid);
+    } catch (e) { console.error("[REFERRAL stats]", (e as Error).message); }
+    return ctx.reply(
+      `👥 <b>Aapka Invite Link</b>\n\n<code>${link}</code>\n\n` +
+      `Is link se jo naya user bot start karega, wo aapke naam judega.\n\n` +
+      `📊 <b>Aapke Stats</b>\n` +
+      `• Invite kiye: ${stats.referred}\n` +
+      `• Group join kiya: ${stats.joined_group}\n` +
+      `• Active (7 din): ${stats.active}`,
+      { parse_mode: "HTML", link_preview_options: { is_disabled: true } },
+    ).catch(() => {});
+  };
+  bot.command(["refer", "invite"], referCommand);
 
   bot.command("help", async (ctx) => {
     const helpText =

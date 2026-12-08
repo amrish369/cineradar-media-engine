@@ -694,6 +694,14 @@ export const getGrowthStats = createServerFn({ method: "GET" })
     return { ...stats, pendingUsers: pending };
   });
 
+export const getReferralStats = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.claims);
+    const { referralOverview } = await import("@/lib/telegram/referral.server");
+    return referralOverview(25);
+  });
+
 export const runGroupCampaign = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { mode: "invite" | "remind" }) =>
