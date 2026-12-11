@@ -257,50 +257,49 @@ export const exportUsersCSV = createServerFn({ method: "GET" })
     return { csv, count: rows.length };
   });
 // ─── Broadcast ──────────────────────────────────────────────
-export const sendBroadcast = createServerFn({ method: "POST" })
+// Broadcasts run as resumable jobs: each call sends one small batch so a single
+// Cloudflare Worker request never hits its subrequest/time limit. The dashboard
+// keeps calling runBroadcastBatch while the page is open; /api/public/hooks/run-broadcast can also advance it.
+export const startBroadcast = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { text: string; photo_url?: string }) =>
     z.object({ text: z.string().min(1).max(4000), photo_url: z.string().url().optional() }).parse(d))
   .handler(async ({ context, data }) => {
     const email = await assertAdmin(context.claims);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { BOT_TOKEN } = await import("@/lib/telegram/config.server");
-    const token = BOT_TOKEN();
-    const { data: users } = await supabaseAdmin.from("tg_users").select("telegram_id").limit(50000);
-    const list = (users ?? []).map((u: any) => Number(u.telegram_id));
-    let success = 0, failed = 0, blocked = 0, deleted = 0;
-    const start = Date.now();
-    const endpoint = data.photo_url ? "sendPhoto" : "sendMessage";
-    for (const id of list) {
-      try {
-        const body: any = { chat_id: id };
-        if (data.photo_url) { body.photo = data.photo_url; body.caption = data.text; body.parse_mode = "HTML"; }
-        else { body.text = data.text; body.parse_mode = "HTML"; }
-        const res = await fetch(`https://api.telegram.org/bot${token}/${endpoint}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        const j = await res.json();
-        if (j.ok) success++;
-        else {
-          const desc = (j.description || "").toLowerCase();
-          if (desc.includes("blocked")) blocked++;
-          else if (desc.includes("deactivated") || desc.includes("not found")) deleted++;
-          else failed++;
-        }
-      } catch { failed++; }
-      // light rate limit
-      if (success % 25 === 0) await new Promise((r) => setTimeout(r, 1000));
-    }
-    const time_ms = Date.now() - start;
-    const { data: log } = await supabaseAdmin.from("broadcast_logs").insert({
-      total: list.length, success, failed, blocked, deleted, time_ms,
-      admin_id: null, message: data.text.slice(0, 500),
-    }).select("id").single();
+    const { createBroadcastJob } = await import("@/lib/telegram/broadcast.server");
+    const job = await createBroadcastJob({ text: data.text, photo_url: data.photo_url ?? null, parse_mode: "HTML", admin_email: email });
     const { logActivity } = await import("./admin.server");
-    await logActivity(email, "broadcast.send", { total: list.length, success, failed });
-    return { id: log?.id, total: list.length, success, failed, blocked, deleted, time_ms };
+    await logActivity(email, "broadcast.start", { id: job.id, total: job.total });
+    return job;
+  });
+
+export const runBroadcastBatch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: number }) => z.object({ id: z.number().int().positive() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { processBroadcastBatch } = await import("@/lib/telegram/broadcast.server");
+    return await processBroadcastBatch(data.id);
+  });
+
+export const cancelBroadcast = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: number }) => z.object({ id: z.number().int().positive() }).parse(d))
+  .handler(async ({ context, data }) => {
+    const email = await assertAdmin(context.claims);
+    const { cancelBroadcastJob } = await import("@/lib/telegram/broadcast.server");
+    const job = await cancelBroadcastJob(data.id);
+    const { logActivity } = await import("./admin.server");
+    await logActivity(email, "broadcast.cancel", { id: data.id, processed: job?.processed });
+    return job;
+  });
+
+export const getActiveBroadcast = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.claims);
+    const { getRunningBroadcast } = await import("@/lib/telegram/broadcast.server");
+    return await getRunningBroadcast();
   });
 
 // ─── Bot tokens ──────────────────────────────────────────────
