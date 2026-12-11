@@ -1661,7 +1661,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       `• Library: /search, /seriesstatus &lt;name&gt;, /delete &lt;id&gt;, /random\n` +
       `• Requests: /pending, /reply &lt;reqId&gt; &lt;msg&gt;\n` +
       `• Users: /stats, /ban &lt;id&gt;, /unban &lt;id&gt;, /dm &lt;id&gt; &lt;msg&gt;, /convo &lt;id&gt;, /endconvo, /export_users\n` +
-      `• Broadcast: /broadcast &lt;msg&gt;, /promote &lt;msg&gt;, /promotion (wizard)\n` +
+      `• Broadcast: /broadcast &lt;msg&gt;, /cancelbroadcast, /promote &lt;msg&gt;, /promotion (wizard)\n` +
       `• Settings: /settings, /autodelete on|off [sec], /setforcejoin, /removeforcejoin, /setmaingroup, /setbackupgroup\n` +
       `• Storage: /storage, /setstoragechannel &lt;-100…&gt;, /migrate_old_files, /migrate_status, /migrate_stop`;
     await tempReply(ctx, helpText, { parse_mode: "HTML" });
@@ -1815,38 +1815,34 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
 
   bot.command("broadcast", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("❌ Admin only.");
-    const text = (ctx.message?.text ?? "").replace("/broadcast", "").trim();
+    const text = (ctx.message?.text ?? "").replace(/^\/broadcast(?:@\w+)?/i, "").trim();
     if (!text) return ctx.reply("Usage: /broadcast <message>");
-    const users = await listAllUsers();
-    await ctx.reply(`📢 Sending to ${users.length} users...`);
-    let ok = 0, fail = 0, blocked = 0, deleted = 0;
-    const start = Date.now();
-    for (const u of users) {
-      try {
-        await ctx.api.sendMessage(u.telegram_id, `📢 *Announcement*\n\n${escapeMarkdown(text)}`, { parse_mode: "Markdown" });
-        ok++;
-      } catch (e) {
-        const msg = (e as Error).message || "";
-        if (/blocked/i.test(msg)) blocked++;
-        else if (/deactivated|user is deactivated|chat not found/i.test(msg)) deleted++;
-        else fail++;
-      }
-      await new Promise((r) => setTimeout(r, 50));
+    // Runs as a background job in small batches; a webhook request can't message every user itself.
+    const { createBroadcastJob, processBroadcastBatch } = await import("./broadcast.server");
+    const { escapeHtml } = await import("./broadcast");
+    try {
+      const job = await createBroadcastJob({
+        text: `📢 <b>Announcement</b>\n\n${escapeHtml(text)}`,
+        parse_mode: "HTML", admin_id: ctx.from!.id, notify_chat_id: ctx.chat!.id,
+      });
+      await ctx.reply(
+        `📢 Broadcast #${job.id} started for ${job.total} users.\n` +
+        `Pehle 10 users ko abhi bhej raha hoon. Baaki users ke liye dashboard → Broadcast page kholo, wahan apne aap batches mein chalega.\n` +
+        `Khatam hone par yahin report aayegi. Rokne ke liye: /cancelbroadcast`,
+      );
+      await processBroadcastBatch(job.id, 10); // kick off a small first batch right away
+    } catch (e) {
+      await ctx.reply(`❌ ${(e as Error).message}`);
     }
-    const timeMs = Date.now() - start;
-    await insertBroadcastLog({
-      total: users.length, success: ok, failed: fail, blocked, deleted,
-      time_ms: timeMs, admin_id: ctx.from!.id, message: text.slice(0, 1000),
-    });
-    await ctx.reply(
-      `📢 *Broadcast Completed*\n\n` +
-      `✅ Success: *${ok}*\n` +
-      `❌ Failed: *${fail}*\n` +
-      `🚫 Blocked Bot: *${blocked}*\n` +
-      `🗑 Deleted Accounts: *${deleted}*\n` +
-      `⏱ Time Taken: *${(timeMs / 1000).toFixed(1)}s*`,
-      { parse_mode: "Markdown" }
-    );
+  });
+
+  bot.command("cancelbroadcast", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("❌ Admin only.");
+    const { getRunningBroadcast, cancelBroadcastJob } = await import("./broadcast.server");
+    const job = await getRunningBroadcast();
+    if (!job) return ctx.reply("No broadcast is running.");
+    const done = await cancelBroadcastJob(job.id);
+    await ctx.reply(`🛑 Broadcast #${job.id} cancelled after ${done?.processed ?? job.processed}/${job.total} users (✅ ${done?.success ?? job.success}).`);
   });
 
   bot.command("delete", async (ctx) => {

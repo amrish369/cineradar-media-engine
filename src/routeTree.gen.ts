@@ -33,6 +33,7 @@ import { Route as ApiPublicDlIdRouteImport } from './routes/api/public/dl/$id'
 import { Route as ApiPublicHooksCleanupPayloadsRouteImport } from './routes/api/public/hooks/cleanup-payloads'
 import { Route as ApiPublicHooksDailyDigestRouteImport } from './routes/api/public/hooks/daily-digest'
 import { Route as ApiPublicHooksGroupInviteRemindersRouteImport } from './routes/api/public/hooks/group-invite-reminders'
+import { Route as ApiPublicHooksRunBroadcastRouteImport } from './routes/api/public/hooks/run-broadcast'
 import { Route as ApiPublicHooksRunDeleteQueueRouteImport } from './routes/api/public/hooks/run-delete-queue'
 import { Route as ApiPublicHooksTmdbBackfillRouteImport } from './routes/api/public/hooks/tmdb-backfill'
 import { Route as ApiPublicTelegramRegisterRouteImport } from './routes/api/public/telegram/register'
@@ -171,6 +172,12 @@ const ApiPublicHooksGroupInviteRemindersRoute =
     path: '/api/public/hooks/group-invite-reminders',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksRunBroadcastRoute =
+  ApiPublicHooksRunBroadcastRouteImport.update({
+    id: '/api/public/hooks/run-broadcast',
+    path: '/api/public/hooks/run-broadcast',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksRunDeleteQueueRoute =
   ApiPublicHooksRunDeleteQueueRouteImport.update({
     id: '/api/public/hooks/run-delete-queue',
@@ -226,6 +233,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/cleanup-payloads': typeof ApiPublicHooksCleanupPayloadsRoute
   '/api/public/hooks/daily-digest': typeof ApiPublicHooksDailyDigestRoute
   '/api/public/hooks/group-invite-reminders': typeof ApiPublicHooksGroupInviteRemindersRoute
+  '/api/public/hooks/run-broadcast': typeof ApiPublicHooksRunBroadcastRoute
   '/api/public/hooks/run-delete-queue': typeof ApiPublicHooksRunDeleteQueueRoute
   '/api/public/hooks/tmdb-backfill': typeof ApiPublicHooksTmdbBackfillRoute
   '/api/public/telegram/register': typeof ApiPublicTelegramRegisterRoute
@@ -256,6 +264,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/cleanup-payloads': typeof ApiPublicHooksCleanupPayloadsRoute
   '/api/public/hooks/daily-digest': typeof ApiPublicHooksDailyDigestRoute
   '/api/public/hooks/group-invite-reminders': typeof ApiPublicHooksGroupInviteRemindersRoute
+  '/api/public/hooks/run-broadcast': typeof ApiPublicHooksRunBroadcastRoute
   '/api/public/hooks/run-delete-queue': typeof ApiPublicHooksRunDeleteQueueRoute
   '/api/public/hooks/tmdb-backfill': typeof ApiPublicHooksTmdbBackfillRoute
   '/api/public/telegram/register': typeof ApiPublicTelegramRegisterRoute
@@ -288,6 +297,7 @@ export interface FileRoutesById {
   '/api/public/hooks/cleanup-payloads': typeof ApiPublicHooksCleanupPayloadsRoute
   '/api/public/hooks/daily-digest': typeof ApiPublicHooksDailyDigestRoute
   '/api/public/hooks/group-invite-reminders': typeof ApiPublicHooksGroupInviteRemindersRoute
+  '/api/public/hooks/run-broadcast': typeof ApiPublicHooksRunBroadcastRoute
   '/api/public/hooks/run-delete-queue': typeof ApiPublicHooksRunDeleteQueueRoute
   '/api/public/hooks/tmdb-backfill': typeof ApiPublicHooksTmdbBackfillRoute
   '/api/public/telegram/register': typeof ApiPublicTelegramRegisterRoute
@@ -320,6 +330,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/cleanup-payloads'
     | '/api/public/hooks/daily-digest'
     | '/api/public/hooks/group-invite-reminders'
+    | '/api/public/hooks/run-broadcast'
     | '/api/public/hooks/run-delete-queue'
     | '/api/public/hooks/tmdb-backfill'
     | '/api/public/telegram/register'
@@ -350,6 +361,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/cleanup-payloads'
     | '/api/public/hooks/daily-digest'
     | '/api/public/hooks/group-invite-reminders'
+    | '/api/public/hooks/run-broadcast'
     | '/api/public/hooks/run-delete-queue'
     | '/api/public/hooks/tmdb-backfill'
     | '/api/public/telegram/register'
@@ -381,6 +393,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/cleanup-payloads'
     | '/api/public/hooks/daily-digest'
     | '/api/public/hooks/group-invite-reminders'
+    | '/api/public/hooks/run-broadcast'
     | '/api/public/hooks/run-delete-queue'
     | '/api/public/hooks/tmdb-backfill'
     | '/api/public/telegram/register'
@@ -403,6 +416,7 @@ export interface RootRouteChildren {
   ApiPublicHooksCleanupPayloadsRoute: typeof ApiPublicHooksCleanupPayloadsRoute
   ApiPublicHooksDailyDigestRoute: typeof ApiPublicHooksDailyDigestRoute
   ApiPublicHooksGroupInviteRemindersRoute: typeof ApiPublicHooksGroupInviteRemindersRoute
+  ApiPublicHooksRunBroadcastRoute: typeof ApiPublicHooksRunBroadcastRoute
   ApiPublicHooksRunDeleteQueueRoute: typeof ApiPublicHooksRunDeleteQueueRoute
   ApiPublicHooksTmdbBackfillRoute: typeof ApiPublicHooksTmdbBackfillRoute
   ApiPublicTelegramRegisterRoute: typeof ApiPublicTelegramRegisterRoute
@@ -579,6 +593,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksGroupInviteRemindersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/run-broadcast': {
+      id: '/api/public/hooks/run-broadcast'
+      path: '/api/public/hooks/run-broadcast'
+      fullPath: '/api/public/hooks/run-broadcast'
+      preLoaderRoute: typeof ApiPublicHooksRunBroadcastRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/run-delete-queue': {
       id: '/api/public/hooks/run-delete-queue'
       path: '/api/public/hooks/run-delete-queue'
@@ -677,6 +698,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksDailyDigestRoute: ApiPublicHooksDailyDigestRoute,
   ApiPublicHooksGroupInviteRemindersRoute:
     ApiPublicHooksGroupInviteRemindersRoute,
+  ApiPublicHooksRunBroadcastRoute: ApiPublicHooksRunBroadcastRoute,
   ApiPublicHooksRunDeleteQueueRoute: ApiPublicHooksRunDeleteQueueRoute,
   ApiPublicHooksTmdbBackfillRoute: ApiPublicHooksTmdbBackfillRoute,
   ApiPublicTelegramRegisterRoute: ApiPublicTelegramRegisterRoute,
