@@ -1361,7 +1361,7 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
         (ctx.chat?.type || ctx.callbackQuery?.message?.chat?.type) === "private";
       const { st, labels } = await gateLabels(bot, uid, true, inPrivate);
       if (st.ok) {
-        await trackUser(uid, ctx.from?.first_name, ctx.from?.username);
+        await trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId);
         try { await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }); } catch {}
         await deliverUserPendingRequests(ctx, uid).catch(() => {});
         await ctx.reply(
@@ -1468,7 +1468,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
   bot.command("start", async (ctx) => {
     const uid = ctx.from!.id;
     const chatType = ctx.chat?.type;
-    await trackUser(uid, ctx.from?.first_name, ctx.from?.username);
+    await trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId);
     if (chatType === "private") {
       import("./growth.server")
         .then(({ upsertMembership }) => upsertMembership(uid, { started: true }))
@@ -1743,7 +1743,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
   });
 
   bot.command("random", async (ctx) => {
-    await trackUser(ctx.from!.id, ctx.from?.first_name, ctx.from?.username);
+    await trackUser(ctx.from!.id, ctx.from?.first_name, ctx.from?.username, botId);
     await sendRandomMovie(ctx);
   });
 
@@ -1823,10 +1823,11 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     try {
       const job = await createBroadcastJob({
         text: `📢 <b>Announcement</b>\n\n${escapeHtml(text)}`,
-        parse_mode: "HTML", admin_id: ctx.from!.id, notify_chat_id: ctx.chat!.id,
+        parse_mode: "HTML", admin_id: ctx.from!.id, notify_chat_id: ctx.chat!.id, notify_bot_id: botId,
       });
+      const perBot = job.bots.map((b) => `• @${b.bot_username}: ${b.total} users`).join("\n");
       await ctx.reply(
-        `📢 Broadcast #${job.id} started for ${job.total} users.\n` +
+        `📢 Broadcast #${job.id} started — har bot apne saare users ko bhejega:\n${perBot}\n\n` +
         `Pehle 10 users ko abhi bhej raha hoon. Baaki users ke liye dashboard → Broadcast page kholo, wahan apne aap batches mein chalega.\n` +
         `Khatam hone par yahin report aayegi. Rokne ke liye: /cancelbroadcast`,
       );
@@ -2357,7 +2358,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const msg = ctx.message;
     const uid = ctx.from!.id;
     const isA = isAdmin(uid);
-    await trackUser(uid, ctx.from?.first_name, ctx.from?.username);
+    await trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId);
 
     if (isA && msg.text && !msg.text.startsWith("/")) {
       const active = await getActiveConvo();

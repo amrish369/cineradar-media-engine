@@ -302,6 +302,14 @@ export const getActiveBroadcast = createServerFn({ method: "GET" })
     return await getRunningBroadcast();
   });
 
+export const getBroadcastBotStats = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.claims);
+    const { botSubscriberStats } = await import("@/lib/telegram/broadcast.server");
+    return await botSubscriberStats();
+  });
+
 // ─── Bot tokens ──────────────────────────────────────────────
 export const listBotTokens = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
