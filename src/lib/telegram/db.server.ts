@@ -175,7 +175,17 @@ export interface UserRow {
   message_count: number;
 }
 
-export async function trackUser(userId: number, firstName?: string, username?: string): Promise<void> {
+export async function trackUser(
+  userId: number,
+  firstName?: string,
+  username?: string,
+  botId: number | null = null,
+): Promise<void> {
+  // Per-bot subscriber list for broadcasts (each bot messages its own users).
+  if (botId) {
+    const { trackSubscriber } = await import("./broadcast.server");
+    await trackSubscriber(botId, userId);
+  }
   const { data: existing } = await supabaseAdmin
     .from("tg_users")
     .select("telegram_id, message_count")

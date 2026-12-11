@@ -1,6 +1,13 @@
 // Pure helpers for batched broadcasts (unit-tested).
 
-export type SendOutcome = "success" | "blocked" | "deleted" | "failed" | "rate_limited";
+export type SendOutcome =
+  | "success"
+  | "blocked"
+  | "deleted"
+  | "failed"
+  | "rate_limited"
+  | "transient" // network error / Telegram 5xx: worth retrying
+  | "bot_error"; // token revoked or invalid: stop this bot only
 
 export type TelegramResult = {
   ok: boolean;
@@ -11,9 +18,15 @@ export type TelegramResult = {
 
 export function classifyTelegramResult(j: TelegramResult | null | undefined): SendOutcome {
   if (j?.ok) return "success";
-  if (j?.error_code === 429) return "rate_limited";
-  const d = (j?.description ?? "").toLowerCase();
-  if (d.includes("blocked")) return "blocked";
+  if (!j) return "transient";
+  if (j.error_code === 429) return "rate_limited";
+  if (j.error_code === 401 || (j.error_code === 404 && /^not found$/i.test(j.description ?? "")))
+    return "bot_error";
+  if ((j.error_code ?? 0) >= 500) return "transient";
+  const d = (j.description ?? "").toLowerCase();
+  // "bot was blocked by the user" or "bot can't initiate conversation with a user"
+  // (user never started this bot): both mean this bot cannot reach this user.
+  if (d.includes("blocked") || d.includes("can't initiate conversation")) return "blocked";
   if (d.includes("deactivated") || d.includes("chat not found") || d.includes("user not found"))
     return "deleted";
   return "failed";
@@ -42,8 +55,46 @@ export function buildSendRequests(
 
 export type Counters = { success: number; failed: number; blocked: number; deleted: number };
 
-export function addOutcome(c: Counters, o: Exclude<SendOutcome, "rate_limited">): Counters {
+export type FinalOutcome = keyof Counters;
+
+export function addOutcome(c: Counters, o: FinalOutcome): Counters {
   return { ...c, [o]: c[o] + 1 };
+}
+
+/** Outcome after retries are exhausted: anything not final counts as failed. */
+export function finalOutcome(o: SendOutcome): FinalOutcome {
+  return o === "success" || o === "blocked" || o === "deleted" ? o : "failed";
+}
+
+/** Subscriber status to store after a send, or null to leave it unchanged. */
+export function subscriberStatusFor(o: SendOutcome): "blocked" | "deleted" | null {
+  return o === "blocked" || o === "deleted" ? o : null;
+}
+
+/** Sum per-bot counters into the job totals. */
+export function sumCounters<T extends Counters & { processed: number; total: number }>(rows: T[]) {
+  return rows.reduce(
+    (a, r) => ({
+      total: a.total + r.total,
+      processed: a.processed + r.processed,
+      success: a.success + r.success,
+      failed: a.failed + r.failed,
+      blocked: a.blocked + r.blocked,
+      deleted: a.deleted + r.deleted,
+    }),
+    { total: 0, processed: 0, success: 0, failed: 0, blocked: 0, deleted: 0 },
+  );
+}
+
+/** Pick the next bot to work on: running, not locked/rate-limited, least recently updated. */
+export function pickNextBot<T extends { status: string; lock_until: string; updated_at: string }>(
+  rows: T[],
+  now: Date,
+): T | null {
+  const ready = rows
+    .filter((r) => r.status === "running" && new Date(r.lock_until).getTime() < now.getTime())
+    .sort((a, b) => new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime());
+  return ready[0] ?? null;
 }
 
 export function batchSizeFromEnv(raw: string | undefined, fallback = 35): number {

@@ -21,7 +21,12 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
           if ((await webhookSecret(c)) === got) { token = c; break; }
         }
         if (!token) return new Response("Unauthorized", { status: 401 });
-        const activeBotId = active?.token === token ? Number(active.id) : null;
+        let activeBotId = active?.token === token ? Number(active.id) : null;
+        if (activeBotId === null) {
+          // Legacy env token: use its Bots-page row (if any) so its users are tracked per bot.
+          const { botIdForToken } = await import("@/lib/telegram/broadcast.server");
+          activeBotId = await botIdForToken(token).catch(() => null);
+        }
         const bot = createBot(token, Number.isFinite(activeBotId) ? activeBotId : null);
         await bot.init();
         const handler = webhookCallback(bot, "std/http");

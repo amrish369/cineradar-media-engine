@@ -47,7 +47,7 @@ describe("classifyTelegramResult", () => {
         description: "Bad Request: can't parse entities",
       }),
     ).toBe("failed");
-    expect(classifyTelegramResult(null)).toBe("failed");
+    expect(classifyTelegramResult(null)).toBe("transient");
   });
 });
 
