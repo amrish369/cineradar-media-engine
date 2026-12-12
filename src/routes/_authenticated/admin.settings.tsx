@@ -55,6 +55,8 @@ function SettingsPage() {
         backup_group_link: s.backup_group_link || null,
         main_group_id: s.main_group_id ? Number(s.main_group_id) : null,
         backup_group_id: s.backup_group_id ? Number(s.backup_group_id) : null,
+        discussion_group_id: s.discussion_group_id ? Number(s.discussion_group_id) : null,
+        discussion_group_link: s.discussion_group_link || null,
         storage_channel_id: Number(s.storage_channel_id),
       }});
       toast.success("Saved");
@@ -148,6 +150,28 @@ function SettingsPage() {
           <Input value={s.force_join_link ?? ""} onChange={(e) => setS({ ...s, force_join_link: e.target.value })} />
         </div>
         <p className="text-xs text-muted-foreground">Bot must be admin in Main and Backup groups. Membership is checked live on every message and file; if the bot cannot verify a group, users are blocked (no file) until it is fixed.</p>
+      </Card>
+
+      <Card className="p-5 space-y-4">
+        <h2 className="font-semibold">Discussion group</h2>
+        <p className="text-xs text-muted-foreground">
+          Dashboard → Discussion se approve kiye gaye TMDB posts (poster, cast, description, hashtags) isi group mein jayenge.
+          Is group mein bot movie search ka jawab nahi dega — sirf baat-cheet hogi.
+        </p>
+        <div>
+          <Label>Discussion group link (button ke liye)</Label>
+          <Input value={s.discussion_group_link ?? ""} placeholder="https://t.me/… ya @username"
+            onChange={(e) => setS({ ...s, discussion_group_link: e.target.value })} />
+        </div>
+        <div>
+          <Label>Discussion group chat ID (-100…)</Label>
+          <Input value={s.discussion_group_id ?? ""} placeholder="-100…"
+            onChange={(e) => setS({ ...s, discussion_group_id: e.target.value.trim() })} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Tip: ID na pata ho to bot ko group mein add karke wahan <code>/setdiscussiongroup</code> bhejo — bot khud save kar lega.
+          Bot ko group mein message aur photo bhejne ki permission chahiye.
+        </p>
       </Card>
 
       <Card className="p-5 space-y-4">
