@@ -25,6 +25,7 @@ import { Route as AuthenticatedAdminBotsRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAdminBroadcastRouteImport } from './routes/_authenticated/admin.broadcast'
 import { Route as AuthenticatedAdminDiscussionRouteImport } from './routes/_authenticated/admin.discussion'
 import { Route as AuthenticatedAdminMoviesRouteImport } from './routes/_authenticated/admin.movies'
+import { Route as AuthenticatedAdminPromotionRouteImport } from './routes/_authenticated/admin.promotion'
 import { Route as AuthenticatedAdminRequestsRouteImport } from './routes/_authenticated/admin.requests'
 import { Route as AuthenticatedAdminSeriesRouteImport } from './routes/_authenticated/admin.series'
 import { Route as AuthenticatedAdminSettingsRouteImport } from './routes/_authenticated/admin.settings'
@@ -125,6 +126,12 @@ const AuthenticatedAdminMoviesRoute =
   AuthenticatedAdminMoviesRouteImport.update({
     id: '/admin/movies',
     path: '/admin/movies',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAdminPromotionRoute =
+  AuthenticatedAdminPromotionRouteImport.update({
+    id: '/admin/promotion',
+    path: '/admin/promotion',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAdminRequestsRoute =
@@ -231,6 +238,7 @@ export interface FileRoutesByFullPath {
   '/admin/broadcast': typeof AuthenticatedAdminBroadcastRoute
   '/admin/discussion': typeof AuthenticatedAdminDiscussionRoute
   '/admin/movies': typeof AuthenticatedAdminMoviesRoute
+  '/admin/promotion': typeof AuthenticatedAdminPromotionRoute
   '/admin/requests': typeof AuthenticatedAdminRequestsRoute
   '/admin/series': typeof AuthenticatedAdminSeriesRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
@@ -263,6 +271,7 @@ export interface FileRoutesByTo {
   '/admin/broadcast': typeof AuthenticatedAdminBroadcastRoute
   '/admin/discussion': typeof AuthenticatedAdminDiscussionRoute
   '/admin/movies': typeof AuthenticatedAdminMoviesRoute
+  '/admin/promotion': typeof AuthenticatedAdminPromotionRoute
   '/admin/requests': typeof AuthenticatedAdminRequestsRoute
   '/admin/series': typeof AuthenticatedAdminSeriesRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
@@ -297,6 +306,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/broadcast': typeof AuthenticatedAdminBroadcastRoute
   '/_authenticated/admin/discussion': typeof AuthenticatedAdminDiscussionRoute
   '/_authenticated/admin/movies': typeof AuthenticatedAdminMoviesRoute
+  '/_authenticated/admin/promotion': typeof AuthenticatedAdminPromotionRoute
   '/_authenticated/admin/requests': typeof AuthenticatedAdminRequestsRoute
   '/_authenticated/admin/series': typeof AuthenticatedAdminSeriesRoute
   '/_authenticated/admin/settings': typeof AuthenticatedAdminSettingsRoute
@@ -331,6 +341,7 @@ export interface FileRouteTypes {
     | '/admin/broadcast'
     | '/admin/discussion'
     | '/admin/movies'
+    | '/admin/promotion'
     | '/admin/requests'
     | '/admin/series'
     | '/admin/settings'
@@ -363,6 +374,7 @@ export interface FileRouteTypes {
     | '/admin/broadcast'
     | '/admin/discussion'
     | '/admin/movies'
+    | '/admin/promotion'
     | '/admin/requests'
     | '/admin/series'
     | '/admin/settings'
@@ -396,6 +408,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/broadcast'
     | '/_authenticated/admin/discussion'
     | '/_authenticated/admin/movies'
+    | '/_authenticated/admin/promotion'
     | '/_authenticated/admin/requests'
     | '/_authenticated/admin/series'
     | '/_authenticated/admin/settings'
@@ -550,6 +563,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminMoviesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/promotion': {
+      id: '/_authenticated/admin/promotion'
+      path: '/admin/promotion'
+      fullPath: '/admin/promotion'
+      preLoaderRoute: typeof AuthenticatedAdminPromotionRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/requests': {
       id: '/_authenticated/admin/requests'
       path: '/admin/requests'
@@ -664,6 +684,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminBroadcastRoute: typeof AuthenticatedAdminBroadcastRoute
   AuthenticatedAdminDiscussionRoute: typeof AuthenticatedAdminDiscussionRoute
   AuthenticatedAdminMoviesRoute: typeof AuthenticatedAdminMoviesRoute
+  AuthenticatedAdminPromotionRoute: typeof AuthenticatedAdminPromotionRoute
   AuthenticatedAdminRequestsRoute: typeof AuthenticatedAdminRequestsRoute
   AuthenticatedAdminSeriesRoute: typeof AuthenticatedAdminSeriesRoute
   AuthenticatedAdminSettingsRoute: typeof AuthenticatedAdminSettingsRoute
@@ -678,6 +699,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminBroadcastRoute: AuthenticatedAdminBroadcastRoute,
   AuthenticatedAdminDiscussionRoute: AuthenticatedAdminDiscussionRoute,
   AuthenticatedAdminMoviesRoute: AuthenticatedAdminMoviesRoute,
+  AuthenticatedAdminPromotionRoute: AuthenticatedAdminPromotionRoute,
   AuthenticatedAdminRequestsRoute: AuthenticatedAdminRequestsRoute,
   AuthenticatedAdminSeriesRoute: AuthenticatedAdminSeriesRoute,
   AuthenticatedAdminSettingsRoute: AuthenticatedAdminSettingsRoute,

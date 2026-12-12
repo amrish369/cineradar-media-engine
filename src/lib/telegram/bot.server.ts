@@ -1045,7 +1045,7 @@ async function gateHealth(ctx: Context, id: number | null, link: string | null):
   const { resolveGateTarget } = await import("./membership");
   const { target, required } = resolveGateTarget(id, normaliseChatRef(link || ""));
   if (!required) return "not set";
-  if (target === null) return "⚠️ private link — group ke andar /set… bhejo (abhi sab users block)";
+  if (target === null) return "⚠️ private link — Dashboard → Settings mein chat ID daalo (abhi sab users block)";
   try {
     const me = await ctx.api.getChatMember(target as any, ctx.me.id);
     return me.status === "administrator" || me.status === "creator"
@@ -1410,6 +1410,12 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     } catch (e) {
       console.error("[chat_member track]", (e as Error).message);
     }
+    try {
+      const { trackPromoChatMember } = await import("./promo-join.server");
+      await trackPromoChatMember(ctx.update.chat_member);
+    } catch (e) {
+      console.error("[promo chat_member]", (e as Error).message);
+    }
   });
 
   bot.on("chat_join_request", async (ctx) => {
@@ -1440,6 +1446,31 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     // Daily digest is now sent only by the morning cron (digest.server.ts), never on user messages.
     void maybeSendDailyDigest;
 
+    // Promotion force-join (Dashboard → Promotion): main/backup gate ke baad chalta hai.
+    const promoBlocked = async (): Promise<boolean> => {
+      if (!ctx.from) return false;
+      const { missingPromoGroups, showPromoPrompt } = await import("./promo-join.server");
+      const missing = await missingPromoGroups(ctx.api as any, ctx.from).catch((e) => {
+        console.error("[promo gate]", (e as Error).message);
+        return [];
+      });
+      if (!missing.length) return false;
+      await showPromoPrompt(ctx, missing);
+      if (ctx.callbackQuery) {
+        await ctx.answerCallbackQuery({
+          text: `📢 Pehle ye join karo:\n• ${missing.map((g) => g.title).join("\n• ")}`.slice(0, 190),
+          show_alert: true,
+        }).catch(() => {});
+      }
+      return true;
+    };
+
+    if (ctx.callbackQuery?.data === "verify_promo") {
+      const { handlePromoVerify } = await import("./promo-join.server");
+      await handlePromoVerify(ctx);
+      return;
+    }
+
     if (ctx.callbackQuery?.data === "verify_join") {
       const inPrivate =
         (ctx.chat?.type || ctx.callbackQuery?.message?.chat?.type) === "private";
@@ -1468,7 +1499,10 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
       // Kisi bhi group se message aaye: sirf bot start + main group + backup group zaroori.
       // Jis group me message aaya (agar woh main/backup nahi hai) use join karna zaroori nahi.
       const { st, labels } = await gateLabels(bot, uid);
-      if (st.ok) return next();
+      if (st.ok) {
+        if (await promoBlocked()) return;
+        return next();
+      }
 
       if (ctx.callbackQuery) {
         return ctx.answerCallbackQuery({
@@ -1495,6 +1529,7 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
       }
       return sendForceJoinMsg(ctx);
     }
+    if (await promoBlocked()) return;
     return next();
   });
 
@@ -1748,7 +1783,8 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       `• Requests: /pending, /reply &lt;reqId&gt; &lt;msg&gt;\n` +
       `• Users: /stats, /ban &lt;id&gt;, /unban &lt;id&gt;, /dm &lt;id&gt; &lt;msg&gt;, /convo &lt;id&gt;, /endconvo, /export_users\n` +
       `• Broadcast: /broadcast &lt;msg&gt;, /cancelbroadcast, /promote &lt;msg&gt;, /promotion (wizard)\n` +
-      `• Settings: /settings, /autodelete on|off [sec], /setforcejoin, /removeforcejoin, /setmaingroup, /setbackupgroup, /setdiscussiongroup\n` +
+      `• Settings: /settings, /autodelete on|off [sec], /setdiscussiongroup\n` +
+      `• Force-join &amp; promotion groups: Dashboard → Settings / Promotion\n` +
       `• Storage: /storage, /setstoragechannel &lt;-100…&gt;, /migrate_old_files, /migrate_status, /migrate_stop`;
     await tempReply(ctx, helpText, { parse_mode: "HTML" });
   });
@@ -2102,65 +2138,8 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     }
   });
 
-  bot.command("setforcejoin", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
-    const raw = (ctx.message?.text ?? "").replace("/setforcejoin", "").trim();
-    if (!raw) return ctx.reply("Usage: `/setforcejoin @channelname` or `/setforcejoin https://t.me/channelname`", { parse_mode: "Markdown" });
-    const ref = normaliseChatRef(raw);
-    if (!ref) return ctx.reply("❌ Invalid channel/group");
-    try {
-      await setSetting("force_join_link", ref);
-      return ctx.reply(`✅ Force Join Set: *${ref}*`, { parse_mode: "Markdown" });
-    } catch { return ctx.reply("❌ Operation Failed"); }
-  });
-
-  bot.command("removeforcejoin", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
-    try {
-      await setSetting("force_join_link", null);
-      return ctx.reply("✅ Force Join Disabled");
-    } catch { return ctx.reply("❌ Operation Failed"); }
-  });
-
-  bot.command("setmaingroup", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
-    const raw = (ctx.message?.text ?? "").replace(/^\/setmaingroup(?:@\w+)?/i, "").trim();
-    const inGroup = ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
-    if (!raw && !inGroup) {
-      return ctx.reply(
-        "Usage: `/setmaingroup https://t.me/main_group`\n\n" +
-        "Private invite link (t.me/+…) ho to ye command *Main group ke andar* bhejo — bot group ki ID save kar lega, tabhi join check ho payega.",
-        { parse_mode: "Markdown" });
-    }
-    try {
-      if (raw) await setSetting("main_group_link", raw);
-      if (inGroup) await setSetting("main_group_id", Number(ctx.chat!.id));
-      const s = await getSettings(true);
-      return ctx.reply(
-        `✅ Main Group Set\nLink: ${s.main_group_link ?? "—"}\nChat ID: ${s.main_group_id ?? "— (private link ho to group ke andar /setmaingroup bhejo)"}\n\n` +
-        `Bot ko is group mein admin banana zaroori hai, warna koi user verify nahi hoga aur file nahi milegi.`);
-    } catch { return ctx.reply("❌ Operation Failed"); }
-  });
-
-  bot.command("setbackupgroup", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
-    const raw = (ctx.message?.text ?? "").replace(/^\/setbackupgroup(?:@\w+)?/i, "").trim();
-    const inGroup = ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
-    if (!raw && !inGroup) {
-      return ctx.reply(
-        "Usage: `/setbackupgroup https://t.me/backup_group`\n\n" +
-        "Private invite link (t.me/+…) ho to ye command *Backup group ke andar* bhejo — bot group ki ID save kar lega, tabhi join check ho payega.",
-        { parse_mode: "Markdown" });
-    }
-    try {
-      if (raw) await setSetting("backup_group_link", raw);
-      if (inGroup) await setSetting("backup_group_id", Number(ctx.chat!.id));
-      const s = await getSettings(true);
-      return ctx.reply(
-        `✅ Backup Group Set\nLink: ${s.backup_group_link ?? "—"}\nChat ID: ${s.backup_group_id ?? "— (private link ho to group ke andar /setbackupgroup bhejo)"}\n\n` +
-        `Bot ko is group mein admin banana zaroori hai, warna koi user verify nahi hoga aur file nahi milegi.`);
-    } catch { return ctx.reply("❌ Operation Failed"); }
-  });
+  // Force-join groups (main, backup, promotion) ab sirf Dashboard → Settings / Promotion se set hote hain.
+  // /setforcejoin, /removeforcejoin, /setmaingroup, /setbackupgroup commands hata diye gaye.
 
   bot.command("setdiscussiongroup", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
@@ -2462,6 +2441,10 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
   bot.on("my_chat_member", async (ctx) => {
     const newStatus = ctx.update.my_chat_member.new_chat_member.status;
     const oldStatus = ctx.update.my_chat_member.old_chat_member.status;
+    // Dashboard → Promotion picker ke liye group/channel yaad rakho (koi command nahi chahiye).
+    import("./promo-join.server")
+      .then(({ rememberBotChat }) => rememberBotChat(ctx.update.my_chat_member))
+      .catch((e) => console.error("[remember chat]", (e as Error).message));
     if (newStatus === "member" && oldStatus !== "member") {
       const helpText =
         `🤖 *CineRadar AI is now active in this group\\!*\n\n` +

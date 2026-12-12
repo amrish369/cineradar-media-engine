@@ -6,6 +6,7 @@ import {
 } from "./config.server";
 
 export type UploadMode = "normal" | "fast";
+type JsonRow = Record<string, string | number | boolean | null>;
 
 export interface BotSettings {
   upload_mode: UploadMode;
@@ -23,6 +24,8 @@ export interface BotSettings {
   public_site_url: string;            // base URL used for shareable movie links
   admin_ids: number[];                // Telegram admin IDs added from dashboard
   removed_admin_ids: number[];        // env admins removed from dashboard
+  promo_groups: JsonRow[];            // promotion force-join groups (Dashboard → Promotion)
+  known_chats: JsonRow[];             // groups/channels the bot was added to (dashboard picker)
 }
 
 const DEFAULTS: BotSettings = {
@@ -41,6 +44,8 @@ const DEFAULTS: BotSettings = {
   public_site_url: "https://downtoup781-gmail-com.lovable.app",
   admin_ids: [],
   removed_admin_ids: [],
+  promo_groups: [],
+  known_chats: [],
 };
 
 let cache: { at: number; data: BotSettings } | null = null;
@@ -75,6 +80,8 @@ async function readAll(): Promise<BotSettings> {
   const toIds = (v: any) => (Array.isArray(v) ? v.map(Number).filter((n) => n > 0) : []);
   merged.admin_ids = toIds(merged.admin_ids);
   merged.removed_admin_ids = toIds(merged.removed_admin_ids);
+  if (!Array.isArray(merged.promo_groups)) merged.promo_groups = [];
+  if (!Array.isArray(merged.known_chats)) merged.known_chats = [];
   setDashboardAdmins(merged.admin_ids, merged.removed_admin_ids);
   return merged as BotSettings;
 }
