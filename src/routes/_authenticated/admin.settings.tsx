@@ -156,7 +156,7 @@ function SettingsPage() {
         <h2 className="font-semibold">Discussion group</h2>
         <p className="text-xs text-muted-foreground">
           Dashboard → Discussion se approve kiye gaye TMDB posts (poster, cast, description, hashtags) isi group mein jayenge.
-          Is group mein bot movie search ka jawab nahi dega — sirf baat-cheet hogi.
+          Is group mein bot kisi bhi message, command ya join par jawab nahi dega — sirf baat-cheet hogi.
         </p>
         <div>
           <Label>Discussion group link (button ke liye)</Label>
