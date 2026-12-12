@@ -73,3 +73,26 @@ export async function aiGuide(question: string): Promise<string | null> {
     900,
   );
 }
+
+/** Rewrites a TMDB English overview in natural Hinglish for discussion posts. Null when AI is unavailable. */
+export async function aiHinglish(text: string, maxChars = 600): Promise<string | null> {
+  const src = (text || "").trim();
+  if (!src) return null;
+  const out = await groqChat(
+    [
+      {
+        role: "system",
+        content:
+          "Rewrite the movie/series description in natural Hinglish (Hindi words written in Roman/English letters mixed with common English words), the way Indian movie fans chat on Telegram. Not pure English, not Devanagari. Keep names, facts and no spoilers beyond the original. Reply with only the rewritten description, max " +
+          maxChars +
+          " characters.",
+      },
+      { role: "user", content: src.slice(0, 1500) },
+    ],
+    false,
+    500,
+  );
+  const t = (out || "").trim();
+  if (!t || /[\u0900-\u097F]/.test(t)) return null;
+  return t.slice(0, maxChars + 100);
+}
