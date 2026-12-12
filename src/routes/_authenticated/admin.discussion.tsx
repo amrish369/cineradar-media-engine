@@ -46,7 +46,20 @@ type Draft = {
   title: string;
   posterUrl: string | null;
   caption: string;
+  availability?: {
+    status: "available" | "upcoming" | "unavailable";
+    catalogTitle: string | null;
+    releaseDate: string | null;
+  };
 };
+
+function availabilityLine(a: NonNullable<Draft["availability"]>): string {
+  if (a.status === "available")
+    return `✅ CineRadar par available hai${a.catalogTitle ? `: ${a.catalogTitle}` : ""} — post ke neeche Download Now button lagega.`;
+  if (a.status === "upcoming")
+    return `🎬 Abhi release nahi hui${a.releaseDate ? ` (Release: ${a.releaseDate})` : ""} — release date aur 24 hours upload target dikhega.`;
+  return "😕 CineRadar par abhi nahi hai — related movies suggest hongi aur 👍 Interested users ko upload par file milegi.";
+}
 
 function DiscussionPage() {
   const getSettings = useServerFn(getBotSettings);
@@ -93,6 +106,7 @@ function DiscussionPage() {
         title: r.meta.title,
         posterUrl: r.meta.posterUrl,
         caption: r.caption,
+        availability: r.availability,
       });
     } catch (e) {
       toast.error((e as Error).message);
@@ -123,8 +137,9 @@ function DiscussionPage() {
       <div>
         <h1 className="text-2xl md:text-3xl font-bold">Discussion posts</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Movie ya web series chuno, TMDB se poster, cast, description aur hashtags ka draft banega.
-          Aap approve karoge tabhi group mein jayega.
+          Movie ya web series chuno, TMDB se poster, cast, Hinglish description aur hashtags ka
+          draft banega. Post ke saath trailer, 🔥/👍/👎 reactions aur availability status apne aap
+          lagega. Aap approve karoge tabhi group mein jayega.
         </p>
       </div>
 
@@ -185,6 +200,9 @@ function DiscussionPage() {
       {draft && (
         <Card className="p-5 space-y-4">
           <h2 className="font-semibold">Draft: {draft.title}</h2>
+          {draft.availability && (
+            <p className="rounded-md border p-3 text-sm">{availabilityLine(draft.availability)}</p>
+          )}
           <div className="flex flex-col sm:flex-row gap-4">
             {draft.posterUrl && (
               <img

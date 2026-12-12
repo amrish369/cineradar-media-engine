@@ -490,3 +490,38 @@ export async function tmdbDiscussionMeta(
     providers: [...new Set(providers)],
   };
 }
+
+// ── Discussion-group extras: YouTube trailer + related titles ──
+export async function tmdbDiscussionExtras(
+  kind: "Movie" | "TV",
+  id: number,
+  maxRelated = 6,
+): Promise<{ trailerKey: string | null; related: import("./discussion-post").RelatedTitle[] }> {
+  const empty = { trailerKey: null, related: [] };
+  if (!Number.isSafeInteger(id) || id <= 0) return empty;
+  const path = kind === "TV" ? `/tv/${id}` : `/movie/${id}`;
+  const d = await tmdbGet<any>(path, {
+    language: "en-US",
+    append_to_response: "videos,recommendations,similar",
+    include_video_language: "hi,en,null",
+  });
+  if (!d) return empty;
+  const vids: any[] = (d.videos?.results ?? []).filter((v: any) => v?.site === "YouTube" && v?.key);
+  const score = (v: any) =>
+    (v.type === "Trailer" ? 4 : v.type === "Teaser" ? 2 : 0) + (v.official ? 1 : 0) +
+    (v.iso_639_1 === "hi" ? 0.5 : 0);
+  const best = vids.filter((v) => v.type === "Trailer" || v.type === "Teaser").sort((a, b) => score(b) - score(a))[0];
+  const seen = new Set<number>([id]);
+  const related: import("./discussion-post").RelatedTitle[] = [];
+  for (const r of [...(d.recommendations?.results ?? []), ...(d.similar?.results ?? [])]) {
+    if (related.length >= maxRelated) break;
+    const rid = Number(r?.id);
+    const title = kind === "TV" ? r?.name || r?.original_name : r?.title || r?.original_title;
+    if (!rid || seen.has(rid) || !title || r?.adult) continue;
+    seen.add(rid);
+    const date: string = (kind === "TV" ? r.first_air_date : r.release_date) || "";
+    const year = date ? Number(date.slice(0, 4)) : NaN;
+    related.push({ tmdbId: rid, kind, title, year: Number.isFinite(year) ? year : null });
+  }
+  return { trailerKey: best?.key ?? null, related };
+}

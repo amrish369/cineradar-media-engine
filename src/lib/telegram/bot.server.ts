@@ -1332,16 +1332,22 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     await next();
   });
 
-  // Discussion group: bot kisi bhi message, command, button ya join par jawab nahi deta.
+  // Discussion group: bot kisi bhi message, command ya join par jawab nahi deta.
   // Sirf admin ka /setdiscussiongroup chalta hai; membership tracking chupchaap chalti hai.
+  // Post ke 🔥/👍/👎 reaction buttons yahin handle hote hain (sirf popup toast, koi message nahi).
   // Group ke messages auto-delete queue mein bhi nahi jaate.
   bot.use(async (ctx, next) => {
     let discussionId: number | null = null;
     try { discussionId = (await getSettings()).discussion_group_id; } catch {}
-    const { isDiscussionChat, allowedInDiscussionGroup } = await import("./discussion-post");
+    const { isDiscussionChat, allowedInDiscussionGroup, isDiscussionVoteCallback } = await import("./discussion-post");
     if (!isDiscussionChat(ctx.chat?.id, discussionId)) return next();
     if (ctx.update.chat_member) return next();
     if (allowedInDiscussionGroup(ctx.message?.text, isAdmin(ctx.from?.id))) return next();
+    if (ctx.callbackQuery && isDiscussionVoteCallback(ctx.callbackQuery.data)) {
+      const { handleDiscussionVote } = await import("./discussion-group.server");
+      await handleDiscussionVote(ctx);
+      return;
+    }
     if (ctx.callbackQuery) await ctx.answerCallbackQuery().catch(() => {});
   });
 
@@ -2175,7 +2181,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const s = await getSettings(true);
       return ctx.reply(
         `✅ Discussion Group Set\nChat ID: ${s.discussion_group_id}\nLink: ${s.discussion_group_link ?? "— (Dashboard → Settings mein link daalo)"}\n\n` +
-        `Is group mein bot ab kisi bhi message ka jawab nahi dega. Posts Dashboard → Discussion se approve karke bhejo.`);
+        `Is group mein bot ab kisi bhi message ka jawab nahi dega (sirf post ke 🔥/👍/👎 reaction buttons chalenge). Posts Dashboard → Discussion se approve karke bhejo.`);
     } catch { return ctx.reply("❌ Operation Failed"); }
   });
 
