@@ -114,11 +114,10 @@ function SettingsPage() {
       </Card>
 
       <Card className="p-5 space-y-4">
-        <h2 className="font-semibold">Force-join (strict — user must be in every chat below)</h2>
-        <div>
-          <Label>Primary channel (@username or t.me link)</Label>
-          <Input value={s.force_join_link ?? ""} onChange={(e) => setS({ ...s, force_join_link: e.target.value })} />
-        </div>
+        <h2 className="font-semibold">Force-join (required: Main group + Backup group only)</h2>
+        <p className="text-xs text-muted-foreground">
+          Users must join only these two groups. In every other group the bot is added to, users get file delivery without joining that group.
+        </p>
         <div>
           <Label>Main group</Label>
           <Input value={s.main_group_link ?? ""} onChange={(e) => setS({ ...s, main_group_link: e.target.value })} />
@@ -127,7 +126,11 @@ function SettingsPage() {
           <Label>Backup group</Label>
           <Input value={s.backup_group_link ?? ""} onChange={(e) => setS({ ...s, backup_group_link: e.target.value })} />
         </div>
-        <p className="text-xs text-muted-foreground">Bot must be admin in each, otherwise getChatMember fails and user is let through.</p>
+        <div>
+          <Label>Channel (optional — not required to join)</Label>
+          <Input value={s.force_join_link ?? ""} onChange={(e) => setS({ ...s, force_join_link: e.target.value })} />
+        </div>
+        <p className="text-xs text-muted-foreground">Bot must be admin in Main and Backup groups, otherwise getChatMember fails and user is let through.</p>
       </Card>
 
       <Card className="p-5 space-y-4">
