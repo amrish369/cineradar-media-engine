@@ -56,9 +56,8 @@ export function inviteKeyboardRows(s: Awaited<ReturnType<typeof getSettings>>) {
   const rows: Array<Array<{ text: string; url: string }>> = [];
   const main = asHttpsLink(s.main_group_link);
   const backup = asHttpsLink(s.backup_group_link);
-  const channel = asHttpsLink(s.force_join_link);
+  // Only the two required groups are offered; other groups are optional.
   if (main) rows.push([{ text: "➕ Join Main Group", url: main }]);
-  if (channel && channel !== main) rows.push([{ text: "📢 Join Channel", url: channel }]);
   if (backup && backup !== main) rows.push([{ text: "🗂️ Backup Group", url: backup }]);
   return rows;
 }
