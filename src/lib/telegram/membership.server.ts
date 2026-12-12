@@ -1,8 +1,21 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getSettings, normaliseChatRef } from "./settings.server";
+import {
+  isMemberNow,
+  isNotMemberError,
+  isTransientError,
+  passes,
+  resolveGateTarget,
+  type MemberCheck,
+} from "./membership";
 
-const JOINED = new Set(["member", "administrator", "creator", "restricted"]);
-const TTL_MS = 10 * 60 * 1000; // 10 min cache
+/**
+ * Very short in-memory cache so one update (gate middleware + the file send that
+ * follows) does not hit Telegram twice. Anything older is re-checked live, so a
+ * user who leaves the main/backup group is blocked on their very next message.
+ */
+const LIVE_CACHE_MS = 5_000;
+const liveCache = new Map<number, { at: number; status: GateStatus }>();
 
 export interface GateStatus {
   started: boolean;
@@ -16,25 +29,69 @@ export interface GateStatus {
    * bot is in works without any extra join.
    */
   missing: Array<"start" | "main" | "backup">;
+  /** Groups we could not verify (bot not admin, private link without chat id, API error). */
+  unverified?: Array<"main" | "backup">;
 }
 
 interface TgApi {
-  getChatMember: (chatId: string | number, userId: number) => Promise<{ status: string }>;
+  getChatMember: (
+    chatId: string | number,
+    userId: number,
+  ) => Promise<{ status: string; is_member?: boolean }>;
   sendChatAction: (chatId: number, action: any) => Promise<unknown>;
 }
 
-async function checkRef(api: TgApi, ref: string | null, userId: number): Promise<boolean> {
-  const target = normaliseChatRef(ref || "");
-  // No link configured, or a private invite link we cannot verify → don't block.
-  if (!target || (!target.startsWith("@") && !/^-?\d+$/.test(target))) return true;
-  try {
-    const m = await api.getChatMember(target.startsWith("@") ? target : Number(target), userId);
-    return JOINED.has(m.status);
-  } catch (e) {
-    // Bot not admin / chat unreachable → cannot verify, don't block the user.
-    console.error("[membership check]", target, (e as Error).message);
-    return true;
+/** Thrown by file delivery when the user is not (or no longer) in main + backup. */
+export class GateBlockedError extends Error {
+  constructor(public status: GateStatus) {
+    super("GATE_BLOCKED: user must join main + backup group");
+    this.name = "GateBlockedError";
   }
+}
+
+const warned = new Map<string, number>();
+function warnOnce(key: string, msg: string) {
+  const last = warned.get(key) || 0;
+  if (Date.now() - last < 10 * 60_000) return;
+  warned.set(key, Date.now());
+  console.error(msg);
+}
+
+async function checkGroup(
+  api: TgApi,
+  id: number | null,
+  link: string | null,
+  userId: number,
+  label: "main" | "backup",
+): Promise<MemberCheck> {
+  const { target, required } = resolveGateTarget(id, normaliseChatRef(link || ""));
+  if (!required) return "not_required";
+  if (target === null) {
+    warnOnce(
+      `private-${label}`,
+      `[membership] ${label} group is a private invite link without a chat id — set it with /set${label} inside the group or in Dashboard → Settings. Users are BLOCKED until then.`,
+    );
+    return "unverifiable";
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const m = await api.getChatMember(target, userId);
+      return isMemberNow(m) ? "joined" : "not_joined";
+    } catch (e) {
+      const msg = (e as Error).message || "";
+      if (isNotMemberError(msg)) return "not_joined";
+      if (attempt === 0 && isTransientError(msg)) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      warnOnce(
+        `err-${label}-${msg.slice(0, 60)}`,
+        `[membership] cannot verify ${label} group ${target}: ${msg}. Bot must be admin there. User blocked.`,
+      );
+      return "unverifiable";
+    }
+  }
+  return "unverifiable";
 }
 
 async function hasStarted(api: TgApi, userId: number): Promise<boolean> {
@@ -50,14 +107,6 @@ async function hasStarted(api: TgApi, userId: number): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-function fromRow(row: any): GateStatus {
-  const started = !!row?.started;
-  const main = !!row?.main_joined;
-  const backup = !!row?.backup_joined;
-  const channel = !!row?.channel_joined;
-  return buildGateStatus(started, main, backup, channel);
 }
 
 /**
@@ -79,48 +128,68 @@ export function buildGateStatus(
 
 /**
  * Single source of truth: bot started + main group + backup group.
- * Live-checked against Telegram and cached in group_membership for TTL_MS.
+ * Main + backup are checked LIVE against Telegram on every call (only a 5 s
+ * in-memory cache), and anything we cannot verify counts as "not joined".
+ * The result is stored in group_membership for stats only.
  */
 export async function getUserGateStatus(
   api: TgApi,
   userId: number,
   opts: { fresh?: boolean; assumeStarted?: boolean } = {},
 ): Promise<GateStatus> {
+  const hit = liveCache.get(userId);
+  if (!opts.fresh && hit && Date.now() - hit.at < LIVE_CACHE_MS) return hit.status;
+
   const { data: row } = await supabaseAdmin
     .from("group_membership")
-    .select("telegram_id,started,main_joined,backup_joined,channel_joined,last_checked")
+    .select("telegram_id,started,channel_joined")
     .eq("telegram_id", userId)
     .maybeSingle();
 
-  if (!opts.fresh && row) {
-    const age = Date.now() - new Date((row as any).last_checked ?? 0).getTime();
-    const cached = fromRow(row);
-    if (age < TTL_MS && cached.ok) return cached;
-    if (age < TTL_MS && !opts.fresh && age < 60_000) return cached;
-  }
-
   const s = await getSettings();
-  const [started, main, backup] = await Promise.all([
+  const [started, mainCheck, backupCheck] = await Promise.all([
     opts.assumeStarted || (row as any)?.started ? Promise.resolve(true) : hasStarted(api, userId),
-    checkRef(api, s.main_group_link, userId),
-    checkRef(api, s.backup_group_link, userId),
+    checkGroup(api, s.main_group_id, s.main_group_link, userId, "main"),
+    checkGroup(api, s.backup_group_id, s.backup_group_link, userId, "backup"),
   ]);
+  const main = passes(mainCheck);
+  const backup = passes(backupCheck);
   const channel = !!(row as any)?.channel_joined;
   const status = buildGateStatus(started, main, backup, channel);
+  const unverified: Array<"main" | "backup"> = [];
+  if (mainCheck === "unverifiable") unverified.push("main");
+  if (backupCheck === "unverifiable") unverified.push("backup");
+  if (unverified.length) status.unverified = unverified;
 
-  await supabaseAdmin.from("group_membership").upsert(
-    {
-      telegram_id: userId,
-      started,
-      main_joined: main,
-      backup_joined: backup,
-      last_checked: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    } as any,
-    { onConflict: "telegram_id" },
-  );
+  liveCache.set(userId, { at: Date.now(), status });
+  if (liveCache.size > 5000) {
+    const cutoff = Date.now() - LIVE_CACHE_MS;
+    for (const [k, v] of liveCache) if (v.at < cutoff) liveCache.delete(k);
+  }
+
+  await supabaseAdmin
+    .from("group_membership")
+    .upsert(
+      {
+        telegram_id: userId,
+        started,
+        main_joined: main,
+        backup_joined: backup,
+        last_checked: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as any,
+      { onConflict: "telegram_id" },
+    )
+    .then(({ error }) => {
+      if (error) console.error("[membership] save", error.message);
+    });
 
   return status;
+}
+
+/** Forget the cached result (e.g. right after a chat_member "left" update). */
+export function invalidateGate(userId: number) {
+  liveCache.delete(userId);
 }
 
 const LABEL: Record<GateStatus["missing"][number], string> = {

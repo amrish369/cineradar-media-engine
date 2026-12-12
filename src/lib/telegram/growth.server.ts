@@ -37,7 +37,8 @@ export async function trackChatMemberUpdate(update: any) {
 
   const s = await getSettings();
   const joined = JOINED.has(update?.new_chat_member?.status);
-  const match = (link: string | null) => {
+  const match = (link: string | null, id?: number | null) => {
+    if (id && Number(id) === chatId) return true;
     const ref = normaliseChatRef(link || "");
     if (!ref) return false;
     if (ref.startsWith("@")) return ref.slice(1).toLowerCase() === username;
@@ -45,10 +46,12 @@ export async function trackChatMemberUpdate(update: any) {
   };
 
   const patch: MembershipPatch = {};
-  if (match(s.main_group_link)) patch.main_joined = joined;
-  if (match(s.backup_group_link)) patch.backup_joined = joined;
+  if (match(s.main_group_link, s.main_group_id)) patch.main_joined = joined;
+  if (match(s.backup_group_link, s.backup_group_id)) patch.backup_joined = joined;
   if (match(s.force_join_link)) patch.channel_joined = joined;
   if (Object.keys(patch).length === 0) return;
+  const { invalidateGate } = await import("./membership.server");
+  invalidateGate(userId);
   await upsertMembership(userId, patch);
 }
 

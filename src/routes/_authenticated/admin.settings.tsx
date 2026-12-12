@@ -53,6 +53,8 @@ function SettingsPage() {
         force_join_link: s.force_join_link || null,
         main_group_link: s.main_group_link || null,
         backup_group_link: s.backup_group_link || null,
+        main_group_id: s.main_group_id ? Number(s.main_group_id) : null,
+        backup_group_id: s.backup_group_id ? Number(s.backup_group_id) : null,
         storage_channel_id: Number(s.storage_channel_id),
       }});
       toast.success("Saved");
@@ -126,11 +128,26 @@ function SettingsPage() {
           <Label>Backup group</Label>
           <Input value={s.backup_group_link ?? ""} onChange={(e) => setS({ ...s, backup_group_link: e.target.value })} />
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <Label>Main group chat ID (-100…)</Label>
+            <Input value={s.main_group_id ?? ""} placeholder="Private link ho to zaroori"
+              onChange={(e) => setS({ ...s, main_group_id: e.target.value.trim() })} />
+          </div>
+          <div>
+            <Label>Backup group chat ID (-100…)</Label>
+            <Input value={s.backup_group_id ?? ""} placeholder="Private link ho to zaroori"
+              onChange={(e) => setS({ ...s, backup_group_id: e.target.value.trim() })} />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Tip: ID na pata ho to group ke andar <code>/setmaingroup</code> ya <code>/setbackupgroup</code> bhejo — bot khud save kar lega.
+        </p>
         <div>
           <Label>Channel (optional — not required to join)</Label>
           <Input value={s.force_join_link ?? ""} onChange={(e) => setS({ ...s, force_join_link: e.target.value })} />
         </div>
-        <p className="text-xs text-muted-foreground">Bot must be admin in Main and Backup groups, otherwise getChatMember fails and user is let through.</p>
+        <p className="text-xs text-muted-foreground">Bot must be admin in Main and Backup groups. Membership is checked live on every message and file; if the bot cannot verify a group, users are blocked (no file) until it is fixed.</p>
       </Card>
 
       <Card className="p-5 space-y-4">

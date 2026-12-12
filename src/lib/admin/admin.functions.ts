@@ -765,6 +765,8 @@ export const updateBotSettings = createServerFn({ method: "POST" })
     force_join_link?: string | null;
     main_group_link?: string | null;
     backup_group_link?: string | null;
+    main_group_id?: number | null;
+    backup_group_id?: number | null;
     storage_channel_id?: number;
   }) => d)
   .handler(async ({ context, data }) => {
