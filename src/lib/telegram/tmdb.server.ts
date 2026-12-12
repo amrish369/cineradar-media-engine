@@ -448,3 +448,45 @@ export async function tmdbTvReleasedSeasons(tvId: number): Promise<number[]> {
   releasedSeasonCache.set(tvId, { at: Date.now(), seasons });
   return seasons;
 }
+
+// ── Discussion-group post metadata (poster, cast, India OTT providers) ──
+export async function tmdbDiscussionMeta(
+  kind: "Movie" | "TV",
+  id: number,
+): Promise<import("./discussion-post").DiscussionMeta | null> {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const path = kind === "TV" ? `/tv/${id}` : `/movie/${id}`;
+  const d = await tmdbGet<any>(path, { language: "en-US", append_to_response: "credits,watch/providers" });
+  if (!d) return null;
+  const release: string | null = (kind === "TV" ? d.first_air_date : d.release_date) || null;
+  const year = release ? Number(release.slice(0, 4)) : null;
+  const cast: string[] = (d.credits?.cast ?? [])
+    .slice()
+    .sort((a: any, b: any) => (a.order ?? 99) - (b.order ?? 99))
+    .map((c: any) => c.name)
+    .filter(Boolean)
+    .slice(0, 5);
+  const director: string | null = kind === "TV"
+    ? (d.created_by ?? []).map((c: any) => c.name).filter(Boolean).slice(0, 2).join(", ") || null
+    : d.credits?.crew?.find((c: any) => c.job === "Director")?.name ?? null;
+  const india = d["watch/providers"]?.results?.IN;
+  const providers: string[] = [...(india?.flatrate ?? []), ...(india?.free ?? [])]
+    .map((p: any) => p.provider_name)
+    .filter(Boolean);
+  return {
+    kind,
+    tmdbId: id,
+    title: (kind === "TV" ? d.name || d.original_name : d.title || d.original_title) || "",
+    year: Number.isFinite(year as number) ? (year as number) : null,
+    releaseDate: release,
+    languageCode: d.original_language ?? null,
+    languageName: LANG_MAP[d.original_language] || d.original_language?.toUpperCase() || "N/A",
+    genres: (d.genres ?? []).map((g: any) => g.name).filter(Boolean),
+    rating: typeof d.vote_average === "number" && d.vote_count > 0 ? d.vote_average : null,
+    overview: d.overview || "",
+    cast,
+    director,
+    posterUrl: d.poster_path ? `${TMDB_IMG}${d.poster_path}` : null,
+    providers: [...new Set(providers)],
+  };
+}

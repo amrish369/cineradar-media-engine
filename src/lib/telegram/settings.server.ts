@@ -16,6 +16,8 @@ export interface BotSettings {
   backup_group_link: string | null;   // https URL or @username
   main_group_id: number | null;       // -100… chat id (needed when main link is a private invite)
   backup_group_id: number | null;     // -100… chat id (needed when backup link is a private invite)
+  discussion_group_id: number | null; // -100… chat id for admin-approved TMDB discussion posts
+  discussion_group_link: string | null; // https://t.me/… link used on the post's "join discussion" button
   storage_channel_id: number;         // -100... channel id for movie file storage
   auto_index: boolean;                // auto-index files posted in storage channel
   public_site_url: string;            // base URL used for shareable movie links
@@ -32,6 +34,8 @@ const DEFAULTS: BotSettings = {
   backup_group_link: null,
   main_group_id: null,
   backup_group_id: null,
+  discussion_group_id: null,
+  discussion_group_link: null,
   storage_channel_id: -1004299446417,
   auto_index: true,
   public_site_url: "https://downtoup781-gmail-com.lovable.app",
@@ -64,6 +68,10 @@ async function readAll(): Promise<BotSettings> {
   };
   merged.main_group_id = toChatId(merged.main_group_id);
   merged.backup_group_id = toChatId(merged.backup_group_id);
+  merged.discussion_group_id = toChatId(merged.discussion_group_id);
+  if (typeof merged.discussion_group_link !== "string" || !merged.discussion_group_link.trim()) {
+    merged.discussion_group_link = null;
+  }
   const toIds = (v: any) => (Array.isArray(v) ? v.map(Number).filter((n) => n > 0) : []);
   merged.admin_ids = toIds(merged.admin_ids);
   merged.removed_admin_ids = toIds(merged.removed_admin_ids);

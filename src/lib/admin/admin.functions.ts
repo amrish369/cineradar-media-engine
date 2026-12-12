@@ -767,11 +767,27 @@ export const updateBotSettings = createServerFn({ method: "POST" })
     backup_group_link?: string | null;
     main_group_id?: number | null;
     backup_group_id?: number | null;
+    discussion_group_id?: number | null;
+    discussion_group_link?: string | null;
     storage_channel_id?: number;
-  }) => d)
+  }) => {
+    if (d.discussion_group_id !== undefined && d.discussion_group_id !== null) {
+      const n = Number(d.discussion_group_id);
+      if (!Number.isSafeInteger(n) || n >= 0) throw new Error("Discussion group chat ID -100… jaisi honi chahiye");
+    }
+    return d;
+  })
   .handler(async ({ context, data }) => {
     const email = await assertAdmin(context.claims);
     const { setSetting } = await import("@/lib/telegram/settings.server");
+    if (data.discussion_group_link !== undefined && data.discussion_group_link !== null && data.discussion_group_link.trim()) {
+      const { normaliseGroupLink } = await import("@/lib/telegram/discussion-post");
+      const link = normaliseGroupLink(data.discussion_group_link);
+      if (!link) throw new Error("Discussion group link https://t.me/… ya @username hona chahiye");
+      data = { ...data, discussion_group_link: link };
+    } else if (data.discussion_group_link !== undefined) {
+      data = { ...data, discussion_group_link: null };
+    }
     for (const [k, v] of Object.entries(data)) {
       if (v === undefined) continue;
       await setSetting(k as any, v as any);
@@ -1121,4 +1137,69 @@ export const cancelSeriesReupload = createServerFn({ method: "POST" })
     const email = await assertAdmin(context.claims);
     const { cancelReupload } = await import("@/lib/telegram/series-audit.server");
     return await cancelReupload(data.id, email);
+  });
+
+// ─── Discussion group posts (admin-approved TMDB movie talk) ──────────
+export const searchDiscussionTitles = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { query: string }) =>
+    z.object({ query: z.string().trim().min(2).max(100) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { tmdbSearchOptions } = await import("@/lib/telegram/tmdb.server");
+    return { results: await tmdbSearchOptions(data.query, 12) };
+  });
+
+export const buildDiscussionDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { kind: "Movie" | "TV"; tmdbId: number }) =>
+    z.object({ kind: z.enum(["Movie", "TV"]), tmdbId: z.number().int().positive() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { tmdbDiscussionMeta } = await import("@/lib/telegram/tmdb.server");
+    const { buildDiscussionCaption, buildHashtags } = await import("@/lib/telegram/discussion-post");
+    const meta = await tmdbDiscussionMeta(data.kind, data.tmdbId);
+    if (!meta) throw new Error("TMDB se details nahi mili, dobara try karein");
+    if (!meta.posterUrl) throw new Error("Is title ka TMDB poster nahi hai");
+    return { meta, caption: buildDiscussionCaption(meta), hashtags: buildHashtags(meta) };
+  });
+
+export const postDiscussionDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { kind: "Movie" | "TV"; tmdbId: number; caption: string; showButton?: boolean }) =>
+    z.object({
+      kind: z.enum(["Movie", "TV"]),
+      tmdbId: z.number().int().positive(),
+      caption: z.string().max(1024),
+      showButton: z.boolean().optional(),
+    }).parse(d))
+  .handler(async ({ context, data }) => {
+    const email = await assertAdmin(context.claims);
+    const { getSettings } = await import("@/lib/telegram/settings.server");
+    const { captionProblem } = await import("@/lib/telegram/discussion-post");
+    const { tmdbDiscussionMeta } = await import("@/lib/telegram/tmdb.server");
+    const { activeBotToken, tg } = await import("@/lib/telegram/telegram-file.server");
+    const s = await getSettings(true);
+    if (!s.discussion_group_id) throw new Error("Pehle Settings mein Discussion group chat ID save karein");
+    const problem = captionProblem(data.caption, s.discussion_group_link);
+    if (problem) throw new Error(problem);
+    // Poster always comes from TMDB on the server — never a client-supplied URL.
+    const meta = await tmdbDiscussionMeta(data.kind, data.tmdbId);
+    if (!meta?.posterUrl) throw new Error("TMDB poster nahi mila");
+    const body: Record<string, unknown> = {
+      chat_id: s.discussion_group_id,
+      photo: meta.posterUrl,
+      caption: data.caption.trim(),
+    };
+    if (data.showButton !== false && s.discussion_group_link) {
+      body.reply_markup = { inline_keyboard: [[{ text: "💬 Discussion mein judo", url: s.discussion_group_link }]] };
+    }
+    const token = await activeBotToken();
+    const r = await tg<{ message_id: number }>(token, "sendPhoto", body);
+    if (!r.ok) throw new Error(`Telegram: ${r.description || "post nahi hua"} — bot discussion group mein hai aur post kar sakta hai?`);
+    const { logActivity } = await import("./admin.server");
+    await logActivity(email, "discussion.post", {
+      kind: data.kind, tmdbId: data.tmdbId, title: meta.title, chat_id: s.discussion_group_id, message_id: r.result?.message_id,
+    });
+    return { ok: true, messageId: r.result?.message_id ?? null };
   });

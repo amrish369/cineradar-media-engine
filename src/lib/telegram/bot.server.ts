@@ -1729,7 +1729,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       `• Requests: /pending, /reply &lt;reqId&gt; &lt;msg&gt;\n` +
       `• Users: /stats, /ban &lt;id&gt;, /unban &lt;id&gt;, /dm &lt;id&gt; &lt;msg&gt;, /convo &lt;id&gt;, /endconvo, /export_users\n` +
       `• Broadcast: /broadcast &lt;msg&gt;, /cancelbroadcast, /promote &lt;msg&gt;, /promotion (wizard)\n` +
-      `• Settings: /settings, /autodelete on|off [sec], /setforcejoin, /removeforcejoin, /setmaingroup, /setbackupgroup\n` +
+      `• Settings: /settings, /autodelete on|off [sec], /setforcejoin, /removeforcejoin, /setmaingroup, /setbackupgroup, /setdiscussiongroup\n` +
       `• Storage: /storage, /setstoragechannel &lt;-100…&gt;, /migrate_old_files, /migrate_status, /migrate_stop`;
     await tempReply(ctx, helpText, { parse_mode: "HTML" });
   });
@@ -2143,6 +2143,29 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     } catch { return ctx.reply("❌ Operation Failed"); }
   });
 
+  bot.command("setdiscussiongroup", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
+    const raw = (ctx.message?.text ?? "").replace(/^\/setdiscussiongroup(?:@\w+)?/i, "").trim();
+    const inGroup = ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
+    if (!inGroup) {
+      return ctx.reply(
+        "Ye command *Discussion group ke andar* bhejo — bot group ki ID save kar lega.\n" +
+        "Link bhi save karna ho to: `/setdiscussiongroup https://t.me/your_group`",
+        { parse_mode: "Markdown" });
+    }
+    try {
+      const { normaliseGroupLink } = await import("./discussion-post");
+      await setSetting("discussion_group_id", Number(ctx.chat!.id));
+      const uname = (ctx.chat as any)?.username as string | undefined;
+      const link = normaliseGroupLink(raw) ?? (uname ? `https://t.me/${uname}` : null);
+      if (link) await setSetting("discussion_group_link", link);
+      const s = await getSettings(true);
+      return ctx.reply(
+        `✅ Discussion Group Set\nChat ID: ${s.discussion_group_id}\nLink: ${s.discussion_group_link ?? "— (Dashboard → Settings mein link daalo)"}\n\n` +
+        `Is group mein bot movie search ka jawab nahi dega. Posts Dashboard → Discussion se approve karke bhejo.`);
+    } catch { return ctx.reply("❌ Operation Failed"); }
+  });
+
   bot.command("settings", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
     const s = await getSettings(true);
@@ -2446,6 +2469,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const uid = ctx.from!.id;
     const isA = isAdmin(uid);
     await trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId);
+
+    // Discussion group is for movie talk only — the bot stays silent on normal messages there.
+    if (ctx.chat?.type !== "private" && !(msg.text ?? "").startsWith("/")) {
+      const ds = await getSettings();
+      if (ds.discussion_group_id && Number(ctx.chat?.id) === ds.discussion_group_id) return;
+    }
 
     if (isA && msg.text && !msg.text.startsWith("/")) {
       const active = await getActiveConvo();
