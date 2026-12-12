@@ -188,3 +188,24 @@ export function normaliseGroupLink(raw: string | null | undefined): string | nul
   const m = s.match(/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/(\+?[A-Za-z0-9_-]+)\/?$/i);
   return m ? `https://t.me/${m[1]}` : null;
 }
+
+/** True when an update belongs to the configured discussion group. */
+export function isDiscussionChat(
+  chatId: number | string | null | undefined,
+  discussionGroupId: number | null | undefined,
+): boolean {
+  if (chatId === null || chatId === undefined || !discussionGroupId) return false;
+  return Number(chatId) === Number(discussionGroupId);
+}
+
+/**
+ * In the discussion group the bot never answers anyone. The only thing it still
+ * processes is an admin's /setdiscussiongroup setup command.
+ */
+export function allowedInDiscussionGroup(
+  text: string | null | undefined,
+  isAdmin: boolean,
+): boolean {
+  if (!isAdmin) return false;
+  return /^\/setdiscussiongroup(?:@\w+)?(?:\s|$)/i.test((text || "").trim());
+}

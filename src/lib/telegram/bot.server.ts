@@ -1332,6 +1332,19 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     await next();
   });
 
+  // Discussion group: bot kisi bhi message, command, button ya join par jawab nahi deta.
+  // Sirf admin ka /setdiscussiongroup chalta hai; membership tracking chupchaap chalti hai.
+  // Group ke messages auto-delete queue mein bhi nahi jaate.
+  bot.use(async (ctx, next) => {
+    let discussionId: number | null = null;
+    try { discussionId = (await getSettings()).discussion_group_id; } catch {}
+    const { isDiscussionChat, allowedInDiscussionGroup } = await import("./discussion-post");
+    if (!isDiscussionChat(ctx.chat?.id, discussionId)) return next();
+    if (ctx.update.chat_member) return next();
+    if (allowedInDiscussionGroup(ctx.message?.text, isAdmin(ctx.from?.id))) return next();
+    if (ctx.callbackQuery) await ctx.answerCallbackQuery().catch(() => {});
+  });
+
   // Incoming messages (user + admin, private + group) bhi delete queue me.
   bot.use(async (ctx, next) => {
     const chatId = ctx.chat?.id;
@@ -2162,7 +2175,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const s = await getSettings(true);
       return ctx.reply(
         `✅ Discussion Group Set\nChat ID: ${s.discussion_group_id}\nLink: ${s.discussion_group_link ?? "— (Dashboard → Settings mein link daalo)"}\n\n` +
-        `Is group mein bot movie search ka jawab nahi dega. Posts Dashboard → Discussion se approve karke bhejo.`);
+        `Is group mein bot ab kisi bhi message ka jawab nahi dega. Posts Dashboard → Discussion se approve karke bhejo.`);
     } catch { return ctx.reply("❌ Operation Failed"); }
   });
 
@@ -2469,12 +2482,6 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const uid = ctx.from!.id;
     const isA = isAdmin(uid);
     await trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId);
-
-    // Discussion group is for movie talk only — the bot stays silent on normal messages there.
-    if (ctx.chat?.type !== "private" && !(msg.text ?? "").startsWith("/")) {
-      const ds = await getSettings();
-      if (ds.discussion_group_id && Number(ctx.chat?.id) === ds.discussion_group_id) return;
-    }
 
     if (isA && msg.text && !msg.text.startsWith("/")) {
       const active = await getActiveConvo();
