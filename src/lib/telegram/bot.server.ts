@@ -960,7 +960,8 @@ async function withBackupKb(
   return mergeKeyboards(kb, extra);
 }
 
-// ── force join: ek hi membership source (start + main + backup + channel) ──
+// ── force join: ek hi membership source (start + main + backup group) ──
+// Baaki kisi bhi group me bot normal kaam karta hai — wahan join zaroori nahi.
 async function gateStatus(bot: Bot, userId: number, fresh = false, assumeStarted = false) {
   const { getUserGateStatus } = await import("./membership.server");
   return getUserGateStatus(bot.api as any, userId, { fresh, assumeStarted });
@@ -1381,7 +1382,8 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
 
     const chatType = ctx.chat?.type || ctx.callbackQuery?.message?.chat?.type;
     if (chatType && chatType !== "private") {
-      // Group: bot start + main group + backup group — teeno zaroori
+      // Kisi bhi group se message aaye: sirf bot start + main group + backup group zaroori.
+      // Jis group me message aaya (agar woh main/backup nahi hai) use join karna zaroori nahi.
       const { st, labels } = await gateLabels(bot, uid);
       if (st.ok) return next();
 
@@ -2063,7 +2065,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       `⚙ *Bot Settings*\n\n` +
       `📤 Upload Mode: *${s.upload_mode === "fast" ? "FASTUPLOAD" : "NORMAL"}*\n` +
       `🗑 Auto Delete: *${s.autodelete_status ? "ON" : "OFF"}* (${s.autodelete_timer}s)\n` +
-      `🔒 Force Join: *${s.force_join_link ?? "—"}*\n` +
+      `📢 Channel (optional, required nahi): *${s.force_join_link ?? "—"}*\n` +
       `📢 Main Group: ${s.main_group_link ?? "—"}\n` +
       `🗂️ Backup Group: ${s.backup_group_link ?? "—"}\n` +
       `💾 Storage Channel: \`${s.storage_channel_id}\``,
