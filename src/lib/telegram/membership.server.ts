@@ -69,7 +69,7 @@ async function checkGroup(
   if (target === null) {
     warnOnce(
       `private-${label}`,
-      `[membership] ${label} group is a private invite link without a chat id — set it with /set${label} inside the group or in Dashboard → Settings. Users are BLOCKED until then.`,
+      `[membership] ${label} group is a private invite link without a chat id — set its chat ID in Dashboard → Settings. Users are BLOCKED until then.`,
     );
     return "unverifiable";
   }

@@ -143,7 +143,7 @@ function SettingsPage() {
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Tip: ID na pata ho to group ke andar <code>/setmaingroup</code> ya <code>/setbackupgroup</code> bhejo — bot khud save kar lega.
+          Tip: ID na pata ho to bot ko group mein admin banao — Dashboard → Promotion ki "Bot jin groups mein hai" list mein group ki ID dikh jayegi. Extra promotion groups bhi wahin se add karo.
         </p>
         <div>
           <Label>Channel (optional — not required to join)</Label>
