@@ -133,7 +133,51 @@ function fileKindFromMessage(msg: any): "video" | "document" {
   return msg?.document ? "document" : "video";
 }
 
+const joinPromptAt = new Map<number, number>();
+
+/** Join-groups prompt in the user's DM (works with any bot api instance). */
+async function sendJoinPrompt(api: any, uid: number, intro?: string) {
+  const s = await getSettings();
+  const kb = new InlineKeyboard();
+  const mainLink = asHttpsLink(s.main_group_link || s.force_join_link);
+  const backupLink = asHttpsLink(s.backup_group_link);
+  if (mainLink) kb.url("📢 Main Group Join Karein", mainLink).row();
+  if (backupLink) kb.url("🗂️ Backup Group Join Karein", backupLink).row();
+  kb.text("✅ Sab Join Kar Li — Verify", "verify_join");
+  await api.sendMessage(uid,
+    intro ??
+      `🔒 *File lene ke liye Main aur Backup group join hona zaroori hai.*\n\n` +
+      `Aap abhi in groups mein nahi ho (ya group chhod diya hai). Dono join karke *Verify* dabaao, phir file mil jayegi.`,
+    { parse_mode: "Markdown", reply_markup: kb });
+}
+
+/**
+ * Every file going to a user's DM is checked live: user must be in BOTH the
+ * main and backup group right now. Groups/channels (negative ids) and admins
+ * are not checked. Throws GateBlockedError and shows the join prompt (max once
+ * a minute) when the user is not allowed.
+ */
+async function assertCanReceiveFile(api: any, chatId: number | string) {
+  const uid = Number(chatId);
+  if (!Number.isFinite(uid) || uid <= 0) return;
+  if (isAdmin(uid)) return;
+  const { getUserGateStatus, GateBlockedError } = await import("./membership.server");
+  const st = await getUserGateStatus(api, uid, { assumeStarted: true });
+  if (st.ok) return;
+  const last = joinPromptAt.get(uid) || 0;
+  if (Date.now() - last > 60_000) {
+    joinPromptAt.set(uid, Date.now());
+    await sendJoinPrompt(api, uid).catch(() => {});
+  }
+  throw new GateBlockedError(st);
+}
+
+function isGateBlocked(e: unknown): boolean {
+  return (e as any)?.name === "GateBlockedError";
+}
+
 async function sendMovieFile(api: any, chatId: number | string, movie: MovieRow, opts: any) {
+  await assertCanReceiveFile(api, chatId);
   if (movie.storage_chat_id && movie.storage_message_id) {
     try {
       return await api.copyMessage(
@@ -743,6 +787,10 @@ async function deliverSeriesSeason(
       });
       sent++;
     } catch (error) {
+      if (isGateBlocked(error)) {
+        failed += files.length - index;
+        break;
+      }
       failed++;
       console.error("[series send all] file", movie.id, (error as Error).message);
     }
@@ -992,19 +1040,26 @@ function startAndJoinKb(uname: string): InlineKeyboard {
     .url("▶️ Start & Join All", `https://t.me/${uname}?start=join`);
 }
 
+/** Can the bot verify members of this required group? Shown in /settings. */
+async function gateHealth(ctx: Context, id: number | null, link: string | null): Promise<string> {
+  const { resolveGateTarget } = await import("./membership");
+  const { target, required } = resolveGateTarget(id, normaliseChatRef(link || ""));
+  if (!required) return "not set";
+  if (target === null) return "⚠️ private link — group ke andar /set… bhejo (abhi sab users block)";
+  try {
+    const me = await ctx.api.getChatMember(target as any, ctx.me.id);
+    return me.status === "administrator" || me.status === "creator"
+      ? "✅ check OK" : "⚠️ bot admin nahi (sab users block)";
+  } catch (e) {
+    return `⚠️ check fail: ${escapeMarkdown((e as Error).message).slice(0, 80)}`;
+  }
+}
+
 async function sendJoinAllInDm(bot: Bot, uid: number) {
-  const s = await getSettings();
-  const kb = new InlineKeyboard();
-  const mainLink = asHttpsLink(s.main_group_link || s.force_join_link);
-  const backupLink = asHttpsLink(s.backup_group_link);
-  if (mainLink) kb.url("📢 Main Group Join Karein", mainLink).row();
-  if (backupLink) kb.url("🗂️ Backup Group Join Karein", backupLink).row();
-  kb.text("✅ Sab Join Kar Li — Verify", "verify_join");
-  await bot.api.sendMessage(uid,
+  await sendJoinPrompt(bot.api, uid,
     `🎬 *Welcome CineRadar!*\n\n` +
     `Bot use karne se pehle neeche diye sab groups join karo, phir *Verify* dabaao.\n` +
     `Verify hone ke baad group me movie ka naam likhte hi turant reply milega.`,
-    { parse_mode: "Markdown", reply_markup: kb }
   ).catch((e) => console.error("[sendJoinAllInDm]", (e as Error).message));
 }
 
@@ -2050,21 +2105,41 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
 
   bot.command("setmaingroup", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
-    const raw = (ctx.message?.text ?? "").replace("/setmaingroup", "").trim();
-    if (!raw) return ctx.reply("Usage: `/setmaingroup https://t.me/main_group`", { parse_mode: "Markdown" });
+    const raw = (ctx.message?.text ?? "").replace(/^\/setmaingroup(?:@\w+)?/i, "").trim();
+    const inGroup = ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
+    if (!raw && !inGroup) {
+      return ctx.reply(
+        "Usage: `/setmaingroup https://t.me/main_group`\n\n" +
+        "Private invite link (t.me/+…) ho to ye command *Main group ke andar* bhejo — bot group ki ID save kar lega, tabhi join check ho payega.",
+        { parse_mode: "Markdown" });
+    }
     try {
-      await setSetting("main_group_link", raw);
-      return ctx.reply(`✅ Main Group Set: ${raw}`);
+      if (raw) await setSetting("main_group_link", raw);
+      if (inGroup) await setSetting("main_group_id", Number(ctx.chat!.id));
+      const s = await getSettings(true);
+      return ctx.reply(
+        `✅ Main Group Set\nLink: ${s.main_group_link ?? "—"}\nChat ID: ${s.main_group_id ?? "— (private link ho to group ke andar /setmaingroup bhejo)"}\n\n` +
+        `Bot ko is group mein admin banana zaroori hai, warna koi user verify nahi hoga aur file nahi milegi.`);
     } catch { return ctx.reply("❌ Operation Failed"); }
   });
 
   bot.command("setbackupgroup", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ Admin Only Command");
-    const raw = (ctx.message?.text ?? "").replace("/setbackupgroup", "").trim();
-    if (!raw) return ctx.reply("Usage: `/setbackupgroup https://t.me/backup_group`", { parse_mode: "Markdown" });
+    const raw = (ctx.message?.text ?? "").replace(/^\/setbackupgroup(?:@\w+)?/i, "").trim();
+    const inGroup = ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
+    if (!raw && !inGroup) {
+      return ctx.reply(
+        "Usage: `/setbackupgroup https://t.me/backup_group`\n\n" +
+        "Private invite link (t.me/+…) ho to ye command *Backup group ke andar* bhejo — bot group ki ID save kar lega, tabhi join check ho payega.",
+        { parse_mode: "Markdown" });
+    }
     try {
-      await setSetting("backup_group_link", raw);
-      return ctx.reply(`✅ Backup Group Set: ${raw}`);
+      if (raw) await setSetting("backup_group_link", raw);
+      if (inGroup) await setSetting("backup_group_id", Number(ctx.chat!.id));
+      const s = await getSettings(true);
+      return ctx.reply(
+        `✅ Backup Group Set\nLink: ${s.backup_group_link ?? "—"}\nChat ID: ${s.backup_group_id ?? "— (private link ho to group ke andar /setbackupgroup bhejo)"}\n\n` +
+        `Bot ko is group mein admin banana zaroori hai, warna koi user verify nahi hoga aur file nahi milegi.`);
     } catch { return ctx.reply("❌ Operation Failed"); }
   });
 
@@ -2076,8 +2151,8 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       `📤 Upload Mode: *${s.upload_mode === "fast" ? "FASTUPLOAD" : "NORMAL"}*\n` +
       `🗑 Auto Delete: *${s.autodelete_status ? "ON" : "OFF"}* (${s.autodelete_timer}s)\n` +
       `📢 Channel (optional, required nahi): *${s.force_join_link ?? "—"}*\n` +
-      `📢 Main Group: ${s.main_group_link ?? "—"}\n` +
-      `🗂️ Backup Group: ${s.backup_group_link ?? "—"}\n` +
+      `📢 Main Group: ${s.main_group_link ?? "—"} (ID: ${s.main_group_id ?? "—"}) — ${await gateHealth(ctx, s.main_group_id, s.main_group_link)}\n` +
+      `🗂️ Backup Group: ${s.backup_group_link ?? "—"} (ID: ${s.backup_group_id ?? "—"}) — ${await gateHealth(ctx, s.backup_group_id, s.backup_group_link)}\n` +
       `💾 Storage Channel: \`${s.storage_channel_id}\``,
       { parse_mode: "Markdown" }
     );
@@ -2717,7 +2792,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         await tempReply(ctx, `📩 ${m.title} available thi — file privately aapke DM mein bhej di!\n👉 CineRadar bot ko open karke check karein.`,
           { reply_markup: new InlineKeyboard().url("🤖 CineRadar Bot Kholein", `https://t.me/${meName(ctx)}`) });
       }
-    } catch {
+    } catch (e) {
+      if (isGateBlocked(e)) {
+        await tempReply(ctx, `🔒 File ke liye pehle Main aur Backup group join karein.`,
+          { reply_markup: startAndJoinKb(meName(ctx)) });
+        return;
+      }
       const deepKb = new InlineKeyboard()
         .url("▶️ Start Bot to Receive File", `https://t.me/${meName(ctx)}?start=get_${m.id}`);
       await tempReply(ctx,
@@ -3053,6 +3133,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
               `📩 *${escapeMarkdown(m.title)}* — file aapke personal DM mein bhej di gayi hai!\n👉 CineRadar bot ko open karke check karein.`,
               { parse_mode: "Markdown", reply_markup: new InlineKeyboard().url("🤖 CineRadar Bot Kholein", `https://t.me/${meName(ctx)}`) });
           } catch (dmErr) {
+            if (isGateBlocked(dmErr)) {
+              await ctx.api.sendMessage(chatId!,
+                `🔒 File ke liye pehle *Main* aur *Backup* group join karein, phir dobara try karein.`,
+                { parse_mode: "Markdown", reply_markup: startAndJoinKb(meName(ctx)) }).catch(() => {});
+              return ctx.answerCallbackQuery({ text: "🔒 Pehle Main aur Backup group join karein!", show_alert: true });
+            }
             // User hasn't started the bot → deep-link them
             const deepKb = new InlineKeyboard()
               .url("▶️ Open & Start CineRadar Bot", `https://t.me/${meName(ctx)}?start=get_${m.id}`);
@@ -3070,6 +3156,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         // Outgoing API transformer queues the delivered file.
         return ctx.answerCallbackQuery({ text: `📥 ${m.title} deliver ho rahi hai!` });
       } catch (e) {
+        if (isGateBlocked(e)) {
+          return ctx.answerCallbackQuery({ text: "🔒 Pehle Main aur Backup group join karein!", show_alert: true });
+        }
         const err = e as any;
         const desc = err?.description || err?.message || String(e);
         console.error("[send_] movie_id=", m.id, "storage_chat=", m.storage_chat_id, "err=", desc);
@@ -3310,6 +3399,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         }));
         return ctx.answerCallbackQuery({ text: `✅ ${m.title} — DM bhej di!` });
       } catch (e) {
+        if (isGateBlocked(e)) {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          await supabaseAdmin.from("requests").update({ status: "pending", fulfilled_at: null } as any).eq("id", id);
+          await ctx.reply(`⚠️ User ${req.user_id} Main/Backup group mein nahi hai — request pending rakhi. Join + Verify karte hi file apne aap mil jayegi.`).catch(() => {});
+          return ctx.answerCallbackQuery({ text: "🔒 User ne group join nahi kiya — pending", show_alert: true });
+        }
         await ctx.reply(`⚠️ Marked fulfilled, lekin DM nahi gayi: ${(e as Error).message}`).catch(() => {});
         return ctx.answerCallbackQuery({ text: "✅ Fulfilled (DM failed)", show_alert: true });
       }

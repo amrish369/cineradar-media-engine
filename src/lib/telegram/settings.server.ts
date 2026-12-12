@@ -14,6 +14,8 @@ export interface BotSettings {
   force_join_link: string | null;     // @username or https URL
   main_group_link: string | null;     // https URL or @username
   backup_group_link: string | null;   // https URL or @username
+  main_group_id: number | null;       // -100… chat id (needed when main link is a private invite)
+  backup_group_id: number | null;     // -100… chat id (needed when backup link is a private invite)
   storage_channel_id: number;         // -100... channel id for movie file storage
   auto_index: boolean;                // auto-index files posted in storage channel
   public_site_url: string;            // base URL used for shareable movie links
@@ -28,6 +30,8 @@ const DEFAULTS: BotSettings = {
   force_join_link: null,
   main_group_link: null,
   backup_group_link: null,
+  main_group_id: null,
+  backup_group_id: null,
   storage_channel_id: -1004299446417,
   auto_index: true,
   public_site_url: "https://downtoup781-gmail-com.lovable.app",
@@ -54,6 +58,12 @@ async function readAll(): Promise<BotSettings> {
   if (!merged.force_join_link) merged.force_join_link = ENV_CHANNEL();
   if (!merged.main_group_link) merged.main_group_link = linkFromHandle(ENV_CHANNEL());
   if (!merged.backup_group_link) merged.backup_group_link = linkFromHandle(ENV_BACKUP());
+  const toChatId = (v: any) => {
+    const n = Number(v);
+    return v !== null && v !== undefined && v !== "" && Number.isFinite(n) && n !== 0 ? n : null;
+  };
+  merged.main_group_id = toChatId(merged.main_group_id);
+  merged.backup_group_id = toChatId(merged.backup_group_id);
   const toIds = (v: any) => (Array.isArray(v) ? v.map(Number).filter((n) => n > 0) : []);
   merged.admin_ids = toIds(merged.admin_ids);
   merged.removed_admin_ids = toIds(merged.removed_admin_ids);
