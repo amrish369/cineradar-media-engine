@@ -162,8 +162,13 @@ function parseCaption(raw: string) {
 
 /**
  * Chats currently sending "permanent" messages (skip auto-delete).
- * Only admin notices and "season available" alerts use this. Files delivered to
- * users must NOT be wrapped — they are auto-deleted like every other message.
+ * Permanent (never auto-deleted):
+ *   - request auto-delivery files + request status updates sent to the user
+ *   - admin → user messages (/dm, /reply, /convo, custom reply)
+ *   - request details sent to admins (new request, notes, /pending, convo relay)
+ *   - promotions posted to groups (/promote, /promotion)
+ *   - broadcasts (sent outside grammY, so the transformer never queues them)
+ * Everything else, including normal search downloads, is auto-deleted.
  */
 const keepChats = new Map<number, number>();
 async function keepMsg<T>(chatId: number, fn: () => Promise<T>): Promise<T> {
@@ -188,7 +193,7 @@ async function onSeriesFileIndexed(api: Context["api"], movie: MovieRow): Promis
     const result = await handleSeriesFileIndexed(movie, {
       deliver: async (userId, req) => {
         const kb = await withBackupKb(new InlineKeyboard().url("📷 Instagram", INSTAGRAM_URL), movie.id);
-        await sendMovieFile(api, userId, movie, {
+        await keepMsg(userId, () => sendMovieFile(api, userId, movie, {
           caption:
             `🎉 *Aapki Request Ready Hai!*\n\n` +
             `📺 *${escapeMarkdown(movie.title)}*${movie.year ? ` (${movie.year})` : ""}\n` +
@@ -196,7 +201,7 @@ async function onSeriesFileIndexed(api: Context["api"], movie: MovieRow): Promis
             `📩 Aapne request kiya tha: _${escapeMarkdown(`${parsed.title} ${tag(req)}`)}_`,
           parse_mode: "Markdown",
           reply_markup: kb,
-        });
+        }));
         return true;
       },
       notifySeason: async (userId, req) => {
@@ -241,7 +246,7 @@ async function autoDeliverPending(api: Context["api"], movie: MovieRow): Promise
         const dmKb = new InlineKeyboard()
           .url("📷 Instagram", INSTAGRAM_URL);
         const kbFinal = await withBackupKb(dmKb, movie.id);
-        await sendMovieFile(api, req.user_id, movie, {
+        await keepMsg(req.user_id, () => sendMovieFile(api, req.user_id, movie, {
           caption:
             `🎉 *Aapki Requested Movie Ready Hai!*\n\n` +
             `${movie.media_type === "TV" ? "📺" : "🎬"} *${escapeMarkdown(movie.title)}* (${movie.year || "?"})\n` +
@@ -250,7 +255,7 @@ async function autoDeliverPending(api: Context["api"], movie: MovieRow): Promise
             `📩 Aapne request kiya tha: _${escapeMarkdown(cleanRequestTitle(req.title))}_`,
           parse_mode: "Markdown",
           reply_markup: kbFinal,
-        });
+        }));
         await fulfillRequest(req.id);
         delivered++;
       } catch (e) {
@@ -1441,11 +1446,12 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const kb = new InlineKeyboard()
         .text(`⬇️ Download Karein`, `send_${movie.id}`).row()
         .url("📷 Instagram", INSTAGRAM_URL);
-      await sendMovieFile(ctx.api, userId, movie, {
+      const replyMarkup = await withBackupKb(kb, movie.id);
+      await keepMsg(userId, () => sendMovieFile(ctx.api, userId, movie, {
         caption,
         parse_mode: "Markdown",
-        reply_markup: await withBackupKb(kb, movie.id),
-      });
+        reply_markup: replyMarkup,
+      }));
       await fulfillRequest(req.id);
       delivered++;
     } catch (e) {
@@ -1889,7 +1895,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       kb.text(`✅ Fulfill #${i + 1}`, `rdi_${r.id}`).row();
     });
     try {
-      await ctx.reply(txt, { parse_mode: "HTML", reply_markup: kb });
+      await keepMsg(ctx.chat!.id, () => ctx.reply(txt, { parse_mode: "HTML", reply_markup: kb }));
     } catch (e) {
       await ctx.reply(`❌ Error showing pending: ${(e as Error).message}`);
     }
@@ -1933,9 +1939,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const dmMsg = args.slice(sp + 1).trim();
     if (!Number.isFinite(targetId)) return ctx.reply("❌ Valid userId dein.");
     try {
-      await ctx.api.sendMessage(targetId,
+      await keepMsg(targetId, () => ctx.api.sendMessage(targetId,
         `📣 *CineRadar AI — Admin Message*\n\n${escapeMarkdown(dmMsg)}\n\n— 👑 CineRadar Admin`,
-        { parse_mode: "Markdown" });
+        { parse_mode: "Markdown" }));
       await ctx.reply(`✅ Message Bheja to ${targetId}`);
     } catch (e) {
       await ctx.reply(`❌ Failed: ${(e as Error).message}`);
@@ -1956,9 +1962,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     await setConvo(ctx.from!.id, targetId);
     await ctx.reply(`✅ Conversation started with ${targetId}`);
     try {
-      await ctx.api.sendMessage(targetId,
+      await keepMsg(targetId, () => ctx.api.sendMessage(targetId,
         `📣 *CineRadar Admin aapse baat karna chahte hain.*\n\nAap seedha yahan reply kar sakte hain.`,
-        { parse_mode: "Markdown" });
+        { parse_mode: "Markdown" }));
     } catch {}
   });
 
@@ -2260,9 +2266,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     let ok = 0, fail: string[] = [];
     for (const ch of targets) {
       try {
-        await ctx.api.sendMessage(ch,
+        await keepMsg(ch as any, () => ctx.api.sendMessage(ch,
           `📣 *Promotion*\n\n${escapeMarkdown(text)}\n\n— 🎬 CineRadar AI`,
-          { parse_mode: "Markdown", reply_markup: kb });
+          { parse_mode: "Markdown", reply_markup: kb }));
         ok++;
       } catch (e) { fail.push(`${ch}: ${(e as Error).message}`); }
     }
@@ -2281,9 +2287,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const { data: req } = await supabaseAdmin.from("requests").select("*").eq("id", reqId).maybeSingle();
     if (!req) return ctx.reply("❌ Request not found.");
     try {
-      await ctx.api.sendMessage(req.user_id,
+      await keepMsg(req.user_id, () => ctx.api.sendMessage(req.user_id,
         `📩 *Admin Reply* — aapki request: _${escapeMarkdown(cleanRequestTitle(req.title))}_\n\n${escapeMarkdown(message)}`,
-        { parse_mode: "Markdown" });
+        { parse_mode: "Markdown" }));
       return ctx.reply(`✅ Reply bhej di to ${req.user_id} (${escapeMarkdown(req.title)})`, { parse_mode: "Markdown" });
     } catch (e) {
       return ctx.reply(`❌ Failed: ${(e as Error).message}`);
@@ -2370,8 +2376,8 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         const pend = await getPendingUpload(uid);
         if (!pend) {
           try {
-            await ctx.api.sendMessage(active.target_user_id,
-              `📣 *CineRadar Admin:*\n\n${escapeMarkdown(msg.text)}`, { parse_mode: "Markdown" });
+            await keepMsg(active.target_user_id, () => ctx.api.sendMessage(active.target_user_id,
+              `📣 *CineRadar Admin:*\n\n${escapeMarkdown(msg.text)}`, { parse_mode: "Markdown" }));
             await ctx.reply(`✅ Bhej diya to ${active.target_user_id}`);
           } catch (e) { await ctx.reply(`❌ Failed: ${(e as Error).message}`); }
           return;
@@ -2391,7 +2397,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         const name = await userDisplayName(uid);
         await logChat(uid, "user", msg.text);
         try {
-          await ctx.api.sendMessage(active.admin_id, `💬 [${name}] (${uid}):\n\n${msg.text}`);
+          await keepMsg(active.admin_id, () => ctx.api.sendMessage(active.admin_id, `💬 [${name}] (${uid}):\n\n${msg.text}`));
         } catch {}
         return;
       }
@@ -2499,7 +2505,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
             let ok = 0; const fail: string[] = [];
             for (const t of targets) {
               try {
-                await ctx.api.sendMessage(t, `📢 ${pend.desc}`, { reply_markup: kb });
+                await keepMsg(t as any, () => ctx.api.sendMessage(t, `📢 ${pend.desc}`, { reply_markup: kb }));
                 ok++;
               } catch (e) { fail.push(`${t}: ${(e as Error).message}`); }
             }
@@ -3261,9 +3267,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       await setConvo(uid, targetId);
       await ctx.answerCallbackQuery({ text: `💬 Convo started with ${targetId}` });
       try {
-        await ctx.api.sendMessage(targetId,
+        await keepMsg(targetId, () => ctx.api.sendMessage(targetId,
           `📣 *CineRadar Admin aapse baat karna chahte hain — aapki request ke baare mein.*\n\nSeedha yahaan reply karein.`,
-          { parse_mode: "Markdown" });
+          { parse_mode: "Markdown" }));
       } catch {}
       return ctx.reply(
         `💬 *Convo started.* Ab aap jo type karenge wo seedha user (${targetId}) ko jayega.\n\n🛑 /endconvo se band karein.`,
@@ -3281,9 +3287,9 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const matched = searchMovies(candidates, titleForSearch);
       if (!matched.length) {
         try {
-          await ctx.api.sendMessage(req.user_id,
+          await keepMsg(req.user_id, () => ctx.api.sendMessage(req.user_id,
             `📩 *Aapki Request Update!*\n\n${isSeriesRequest(req.title) ? "📺" : "🎬"} *${escapeMarkdown(cleanRequestTitle(req.title))}*\n\n✅ Admin ne aapki request dekh li hai!\n⏳ File jaldi upload hogi.`,
-            { parse_mode: "Markdown" });
+            { parse_mode: "Markdown" }));
         } catch {}
         return ctx.answerCallbackQuery({ text: "✅ User notified — movie not yet in DB" });
       }
@@ -3292,13 +3298,14 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         .text(`⬇️ Download Karein`, `send_${m.id}`).row()
         .url("📷 Instagram", INSTAGRAM_URL);
       try {
-        await sendMovieFile(ctx.api, req.user_id, m, {
+        const replyMarkup = await withBackupKb(dmKb, m.id);
+        await keepMsg(req.user_id, () => sendMovieFile(ctx.api, req.user_id, m, {
           caption:
             `🎉 *Aapki Requested File Ready Hai!*\n\n${m.media_type === "TV" ? "📺" : "🎬"} *${escapeMarkdown(m.title)}* (${m.year || "?"})\n` +
             `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}\n\n` +
             `✅ *Ab aap is movie ko download kar sakte hain!*`,
-          parse_mode: "Markdown", reply_markup: await withBackupKb(dmKb, m.id),
-        });
+          parse_mode: "Markdown", reply_markup: replyMarkup,
+        }));
         return ctx.answerCallbackQuery({ text: `✅ ${m.title} — DM bhej di!` });
       } catch (e) {
         await ctx.reply(`⚠️ Marked fulfilled, lekin DM nahi gayi: ${(e as Error).message}`).catch(() => {});
