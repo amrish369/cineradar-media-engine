@@ -160,7 +160,11 @@ function parseCaption(raw: string) {
   return parseCaptionClean(raw);
 }
 
-/** Chats currently sending "permanent" messages (skip auto-delete). */
+/**
+ * Chats currently sending "permanent" messages (skip auto-delete).
+ * Only admin notices and "season available" alerts use this. Files delivered to
+ * users must NOT be wrapped — they are auto-deleted like every other message.
+ */
 const keepChats = new Map<number, number>();
 async function keepMsg<T>(chatId: number, fn: () => Promise<T>): Promise<T> {
   const id = Number(chatId);
@@ -184,7 +188,7 @@ async function onSeriesFileIndexed(api: Context["api"], movie: MovieRow): Promis
     const result = await handleSeriesFileIndexed(movie, {
       deliver: async (userId, req) => {
         const kb = await withBackupKb(new InlineKeyboard().url("📷 Instagram", INSTAGRAM_URL), movie.id);
-        await keepMsg(userId, () => sendMovieFile(api, userId, movie, {
+        await sendMovieFile(api, userId, movie, {
           caption:
             `🎉 *Aapki Request Ready Hai!*\n\n` +
             `📺 *${escapeMarkdown(movie.title)}*${movie.year ? ` (${movie.year})` : ""}\n` +
@@ -192,7 +196,7 @@ async function onSeriesFileIndexed(api: Context["api"], movie: MovieRow): Promis
             `📩 Aapne request kiya tha: _${escapeMarkdown(`${parsed.title} ${tag(req)}`)}_`,
           parse_mode: "Markdown",
           reply_markup: kb,
-        }));
+        });
         return true;
       },
       notifySeason: async (userId, req) => {
@@ -237,7 +241,7 @@ async function autoDeliverPending(api: Context["api"], movie: MovieRow): Promise
         const dmKb = new InlineKeyboard()
           .url("📷 Instagram", INSTAGRAM_URL);
         const kbFinal = await withBackupKb(dmKb, movie.id);
-        await keepMsg(req.user_id, () => sendMovieFile(api, req.user_id, movie, {
+        await sendMovieFile(api, req.user_id, movie, {
           caption:
             `🎉 *Aapki Requested Movie Ready Hai!*\n\n` +
             `${movie.media_type === "TV" ? "📺" : "🎬"} *${escapeMarkdown(movie.title)}* (${movie.year || "?"})\n` +
@@ -246,7 +250,7 @@ async function autoDeliverPending(api: Context["api"], movie: MovieRow): Promise
             `📩 Aapne request kiya tha: _${escapeMarkdown(cleanRequestTitle(req.title))}_`,
           parse_mode: "Markdown",
           reply_markup: kbFinal,
-        }));
+        });
         await fulfillRequest(req.id);
         delivered++;
       } catch (e) {
@@ -689,11 +693,11 @@ async function deliverSeriesSeason(
   const title = group?.title || payload.title;
   const seasonLabel = season === null ? "Season" : `Season ${season}`;
   try {
-    await keepMsg(userId, () => ctx.api.sendMessage(
+    await ctx.api.sendMessage(
       userId,
       `📥 *${escapeMarkdown(title)} · ${seasonLabel}*\n${files.length} file(s) bhejna shuru kar raha hoon.`,
       { parse_mode: "Markdown" },
-    ));
+    );
   } catch {
     if (groupChat) {
       await tempReply(ctx,
@@ -727,11 +731,11 @@ async function deliverSeriesSeason(
       `🌐 ${escapeMarkdown(movie.language || "N/A")} | 📺 ${escapeMarkdown(qualityForSeriesRow(movie))}`;
     const keyboard = await withBackupKb(new InlineKeyboard().url("📷 Instagram", INSTAGRAM_URL), movie.id);
     try {
-      await keepMsg(userId, () => sendMovieFile(ctx.api, userId, movie, {
+      await sendMovieFile(ctx.api, userId, movie, {
         caption,
         parse_mode: "Markdown",
         reply_markup: keyboard,
-      }));
+      });
       sent++;
     } catch (error) {
       failed++;
@@ -739,12 +743,12 @@ async function deliverSeriesSeason(
     }
     if (index < files.length - 1) await new Promise<void>((resolve) => setTimeout(resolve, 1050));
   }
-  await keepMsg(userId, () => ctx.api.sendMessage(
+  await ctx.api.sendMessage(
     userId,
     `✅ *${escapeMarkdown(title)} · ${seasonLabel}*\n📥 Bheji gayi: ${sent}/${files.length}` +
       (failed ? `\n⚠️ ${failed} file(s) nahi bhej paayi.` : ""),
     { parse_mode: "Markdown" },
-  )).catch((error) => console.error("[series send all] summary", (error as Error).message));
+  ).catch((error) => console.error("[series send all] summary", (error as Error).message));
   if (groupChat) {
     await tempReply(ctx, `📩 ${escapeMarkdown(title)} — ${sent}/${files.length} file(s) DM mein bhej di.`, {
       parse_mode: "Markdown",
@@ -3031,7 +3035,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         if (inGroup) {
           // 🛡️ Copyright: NEVER deliver file in group. Always DM the user.
           try {
-            await keepMsg(uid, () => sendMovieFile(ctx.api, uid, m, { caption, parse_mode: "Markdown", reply_markup: deliveryKb }));
+            await sendMovieFile(ctx.api, uid, m, { caption, parse_mode: "Markdown", reply_markup: deliveryKb });
             // Outgoing API transformer queues the delivered file.
             await ctx.answerCallbackQuery({
               text: "📩 File privately aapke DM mein bhej di gayi hai!\n\n👉 CineRadar bot ko open karke check karein.",
@@ -3054,7 +3058,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         }
 
         // Private chat — deliver directly
-        await keepMsg(uid, () => sendMovieFile(ctx.api, uid, m, { caption, parse_mode: "Markdown", reply_markup: deliveryKb }));
+        await sendMovieFile(ctx.api, uid, m, { caption, parse_mode: "Markdown", reply_markup: deliveryKb });
         // Outgoing API transformer queues the delivered file.
         return ctx.answerCallbackQuery({ text: `📥 ${m.title} deliver ho rahi hai!` });
       } catch (e) {
