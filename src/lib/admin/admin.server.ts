@@ -1,22 +1,9 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 export async function isEmailAllowed(email: string | null | undefined): Promise<boolean> {
-  if (!email) return false;
-  const e = email.toLowerCase().trim();
-  // First admin bootstrap: if allowlist is empty, allow first signup
-  const { count } = await supabaseAdmin
-    .from("admin_allowlist")
-    .select("*", { count: "exact", head: true });
-  if (!count || count === 0) {
-    await supabaseAdmin.from("admin_allowlist").insert({ email: e });
-    return true;
-  }
-  const { data } = await supabaseAdmin
-    .from("admin_allowlist")
-    .select("email")
-    .eq("email", e)
-    .maybeSingle();
-  return !!data;
+  // Dashboard is locked to the owner account only; the allowlist table no longer grants access.
+  const { isOwnerEmail } = await import("./owner");
+  return isOwnerEmail(email);
 }
 
 export async function logActivity(

@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { OWNER_EMAIL } from "@/lib/admin/owner";
 import { Plus, Shield, Trash2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin/admins")({
@@ -72,24 +73,15 @@ function AdminsPage() {
         </div>
       </div>
 
-      <Card className="p-4 space-y-4">
+      <Card className="p-4 space-y-2">
         <div className="flex items-center gap-2">
           <Shield className="h-4 w-4 text-primary" />
-          <h2 className="font-semibold">Add admin</h2>
+          <h2 className="font-semibold">Owner-only lock</h2>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <Input
-            type="email"
-            placeholder="admin@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="max-w-md"
-          />
-          <Button onClick={onAdd}>
-            <Plus className="h-4 w-4 mr-2" />
-            Add admin
-          </Button>
-        </div>
+        <p className="text-sm text-muted-foreground">
+          Dashboard sirf <span className="font-medium text-foreground">{OWNER_EMAIL}</span> se password login
+          karke khulta hai. Neeche ki list ab access nahi deti; naye admin add nahi ho sakte.
+        </p>
       </Card>
 
       <Card className="overflow-x-auto">
