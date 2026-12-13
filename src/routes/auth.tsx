@@ -6,14 +6,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
+import { isOwnerEmail } from "@/lib/admin/owner";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "CineRadar Admin Sign In" },
-      { name: "description", content: "Sign in to manage the CineRadar Telegram movie bot dashboard." },
+      {
+        name: "description",
+        content: "Sign in to manage the CineRadar Telegram movie bot dashboard.",
+      },
       { property: "og:title", content: "CineRadar Admin Sign In" },
-      { property: "og:description", content: "Sign in to manage the CineRadar Telegram movie bot dashboard." },
+      {
+        property: "og:description",
+        content: "Sign in to manage the CineRadar Telegram movie bot dashboard.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -32,32 +39,37 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-
 function AuthPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!password) {
+      toast.error("Password zaroori hai");
+      return;
+    }
+    // Same message for wrong email or wrong password, so the owner email isn't revealed.
+    if (!isOwnerEmail(email)) {
+      toast.error("Email ya password galat hai");
+      return;
+    }
     setLoading(true);
     try {
-      if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({
-          email, password,
-          options: { emailRedirectTo: `${window.location.origin}/admin` },
-        });
-        if (error) throw error;
-        toast.success("Account created");
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) throw new Error("Email ya password galat hai");
+      if (!isOwnerEmail(data.user?.email)) {
+        await supabase.auth.signOut();
+        throw new Error("Email ya password galat hai");
       }
       navigate({ to: "/admin" });
-    } catch (err: any) {
-      toast.error(err.message ?? "Auth failed");
+    } catch (err) {
+      toast.error((err as Error).message || "Login failed");
     } finally {
       setLoading(false);
     }
@@ -73,24 +85,31 @@ function AuthPage() {
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input
+              id="email"
+              type="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="password">Password</Label>
-            <Input id="password" type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
           <Button type="submit" disabled={loading} className="w-full">
-            {loading ? "..." : mode === "login" ? "Sign In" : "Create Account"}
+            {loading ? "..." : "Sign In"}
           </Button>
         </form>
-        <div className="text-center text-sm">
-          <button type="button" className="text-primary hover:underline" onClick={() => setMode(mode === "login" ? "signup" : "login")}>
-            {mode === "login" ? "Need an account? Sign up" : "Have an account? Sign in"}
-          </button>
-        </div>
-        <p className="text-xs text-muted-foreground text-center">
-          The first signup becomes the super admin. Subsequent signups must be added to the allowlist.
-        </p>
       </Card>
     </div>
   );

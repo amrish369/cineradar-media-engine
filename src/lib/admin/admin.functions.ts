@@ -6,9 +6,9 @@ import { z } from "zod";
 async function assertAdmin(claims: any): Promise<string> {
   const email = (claims?.email as string | undefined)?.toLowerCase();
   if (!email) throw new Error("Not authenticated");
-  const { isEmailAllowed } = await import("./admin.server");
-  const ok = await isEmailAllowed(email);
-  if (!ok) throw new Error("Forbidden: not an admin");
+  const { ownerAccess } = await import("./owner");
+  const access = ownerAccess(claims);
+  if (!access.ok) throw new Error(`Forbidden: ${access.reason}`);
   return email;
 }
 
@@ -30,23 +30,9 @@ export const addAdminByEmail = createServerFn({ method: "POST" })
   .inputValidator((d: { email: string }) =>
     z.object({ email: z.string().trim().email() }).transform((v) => ({ email: v.email.toLowerCase() })).parse(d)
   )
-  .handler(async ({ context, data }) => {
-    const email = await assertAdmin(context.claims);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const normalized = data.email.trim().toLowerCase();
-    const { data: existing } = await supabaseAdmin
-      .from("admin_allowlist")
-      .select("id")
-      .eq("email", normalized)
-      .maybeSingle();
-    if (existing) return { ok: true, added: false, email: normalized };
-
-    const { error } = await supabaseAdmin.from("admin_allowlist").insert({ email: normalized });
-    if (error) throw new Error(error.message);
-
-    const { logActivity } = await import("./admin.server");
-    await logActivity(email, "admin.add", { email: normalized });
-    return { ok: true, added: true, email: normalized };
+  .handler(async ({ context }): Promise<{ ok: boolean; added: boolean; email: string }> => {
+    await assertAdmin(context.claims);
+    throw new Error("Dashboard sirf owner account ke liye locked hai; naye admin add nahi ho sakte.");
   });
 
 export const removeAdminByEmail = createServerFn({ method: "POST" })
@@ -638,9 +624,9 @@ export const checkIsAdmin = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const email = (context.claims as any)?.email?.toLowerCase() ?? null;
-    const { isEmailAllowed } = await import("./admin.server");
-    const ok = await isEmailAllowed(email);
-    return { ok, email };
+    const { ownerAccess } = await import("./owner");
+    const access = ownerAccess(context.claims as any);
+    return { ok: access.ok, email, reason: access.reason };
   });
 
 // ─── Storage health ─────────────────────────────────────────

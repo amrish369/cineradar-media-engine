@@ -37,7 +37,15 @@ function Layout() {
     setOk(null);
     setErr(null);
     check()
-      .then((r) => { if (alive) setOk(r.ok); })
+      .then(async (r) => {
+        if (!alive) return;
+        if (!r.ok) {
+          // Any other account (or a non-password login) is signed out straight away.
+          await supabase.auth.signOut();
+          setErr(r.reason ?? "Access denied");
+        }
+        setOk(r.ok);
+      })
       .catch((e: unknown) => {
         if (!alive) return;
         setErr((e as Error)?.message || "Could not verify admin access");
@@ -60,11 +68,10 @@ function Layout() {
         <div className="text-center space-y-4 max-w-sm">
           <h1 className="text-xl font-semibold">Access denied</h1>
           <p className="text-sm text-muted-foreground">
-            {err ?? "Your email is not on the admin allowlist."}
+            {err ?? "Ye account dashboard use nahi kar sakta."}
           </p>
           <div className="flex gap-2 justify-center">
-            <Button onClick={() => window.location.reload()}>Retry</Button>
-            <Button onClick={signOut} variant="outline">Sign out</Button>
+            <Button onClick={signOut}>Login page</Button>
           </div>
         </div>
       </div>
