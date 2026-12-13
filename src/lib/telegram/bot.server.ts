@@ -42,6 +42,7 @@ import {
   type MovieEntry,
   type MovieGroup,
 } from "./movie-catalog";
+import { detectUploadQuality, detectionLabel, type QualityDetection } from "./quality-detect";
 import { formatSeasonStatusLine, seriesStatusForRows } from "./series-status.server";
 import {
   getIndianMoviesByType,
@@ -132,16 +133,6 @@ function fmtSize(bytes: number | null | undefined): string {
   if (!bytes) return "";
   const mb = bytes / (1024 * 1024);
   return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
-}
-
-function qualityFromSize(bytes: number | null | undefined): string | null {
-  if (!bytes || bytes <= 0) return null;
-  const mb = bytes / (1024 * 1024);
-  if (mb < 1) return null;
-  if (mb <= 800) return "480p";
-  if (mb <= 1331) return "720p";
-  if (mb <= 2560) return "1080p";
-  return "4K";
 }
 
 function fileKindFromMessage(msg: any): "video" | "document" {
@@ -1276,7 +1267,6 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
   }
 
   const yearNum = pend.year ? Number(String(pend.year).trim()) : null;
-  const finalQuality = pend.quality || qualityFromSize(pend.file_size) || null;
 
   // Clean junk (HDTS, CLEAN, Powered By…, emojis) before TMDB
   const reparsed = parseCaptionClean(pend.name);
@@ -1307,6 +1297,17 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
       ? withSeriesTag(tmdbQuery, `${cleanName} ${pend.name}`)
       : cleanName;
   const finalYear = verified?.year ?? yearHint ?? null;
+  // Quality: real resolution / name tag stay; estimates are redone with the TMDB runtime now known.
+  let qualityDet: QualityDetection | null = null;
+  if (pend.quality_source !== "manual" && pend.quality_source !== "video") {
+    const det = detectUploadQuality({
+      width: pend.width, height: pend.height, duration: pend.duration,
+      fileSize: pend.file_size, name: `${pend.name || ""} ${pend.file_name || ""}`.trim(),
+      runtimeMinutes: verified?.runtime ?? null,
+    });
+    if (det.quality) qualityDet = det;
+  }
+  const finalQuality: string | null = qualityDet?.quality ?? pend.quality ?? null;
   const finalLang = pend.language ?? reparsed.language ?? verified?.language ?? null;
   const aliases = generateAliases(finalTitle, verified?.original_title || null);
   const searchText = buildSearchText({
@@ -1363,6 +1364,8 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
     `${escapeMarkdown(finalTitle)} (${finalYear || "?"})\n` +
     `🌐 ${pend.language || "N/A"} | 📺 ${finalQuality || "N/A"}` +
     (sizeLabel ? ` | 💾 ${sizeLabel}` : "") + `\n` +
+    (qualityDet ? `🔍 Quality: ${escapeMarkdown(detectionLabel(qualityDet))}\n` : "") +
+    (qualityDet?.warning ? `⚠️ ${escapeMarkdown(qualityDet.warning)} Galat ho to /edit ${inserted.id} se badlein.\n` : "") +
     `🆔 ID: \`${inserted.id}\``;
   const kb = new InlineKeyboard()
     .text("📢 Post to Channel", `post_to_channel_${inserted.id}`)
@@ -2673,7 +2676,15 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       }
 
       const sizeLabel = fmtSize(fileSize);
-      const autoQual = qualityFromSize(fileSize);
+      // Real picture size + runtime from Telegram (only for files sent as video; .mkv documents have none).
+      const media = {
+        width: msg.video?.width ?? null,
+        height: msg.video?.height ?? null,
+        duration: msg.video?.duration ?? null,
+        file_name: fileName || null,
+      };
+      const autoDet = detectUploadQuality({ ...media, fileSize, name: caption || fileName });
+      const autoQual = autoDet.quality;
       const s = await getSettings(true);
       const fastMode = s.upload_mode === "fast";
 
@@ -2694,19 +2705,21 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
           name: parsed.name,
           year: parsed.year ? String(parsed.year) : null,
           language: parsed.language,
-          quality: parsed.quality || autoQual,
+          quality: autoQual,
+          quality_source: autoDet.source,
+          ...media,
         };
         return finishUpload(ctx, pend, uid);
       }
 
       await clearPendingUpload(uid);
       await setPendingUpload(uid, {
-        mode: "upload", step: "name", file_id: fileId, file_kind: fileKind, file_size: fileSize,
+        mode: "upload", step: "name", file_id: fileId, file_kind: fileKind, file_size: fileSize, ...media,
       });
       return ctx.reply(
         `✅ *File Received — Normal Upload*` +
         (sizeLabel ? ` (${sizeLabel})` : "") +
-        (autoQual ? ` → 📺 Auto-detected: *${autoQual}*` : "") +
+        (autoQual ? ` → 📺 Auto-detected: *${escapeMarkdown(detectionLabel(autoDet))}*` : "") +
         `\n\n📝 *Step 1/3:* Movie / Web Series ka naam type karein (series ho to S01E01 ya S01 Combined bhi likhein):\n\n` +
         `_Tip: \`/fastupload on\` se caption-based one-shot upload enable hota hai._`,
         { parse_mode: "Markdown" }
@@ -3228,9 +3241,14 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const pend = await getPendingUpload(uid);
       if (!pend) return ctx.answerCallbackQuery({ text: "❌ No active upload. Pehle file bhejein.", show_alert: true });
       pend.language = data.slice("ul_lang_".length);
-      const autoQ = qualityFromSize(pend.file_size);
+      const det = detectUploadQuality({
+        width: pend.width, height: pend.height, duration: pend.duration,
+        fileSize: pend.file_size, name: `${pend.name || ""} ${pend.file_name || ""}`.trim(),
+      });
+      const autoQ = det.quality;
       if (autoQ) {
         pend.quality = autoQ;
+        pend.quality_source = det.source;
         await setPendingUpload(uid, pend);
         await ctx.answerCallbackQuery({ text: `✅ ${pend.language} · 📺 Auto: ${autoQ}` });
         return finishUpload(ctx, pend, uid);
@@ -3243,7 +3261,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         .text("720p", "ul_qual_720p").text("1080p", "ul_qual_1080p").row()
         .text("4K UHD", "ul_qual_4K").text("HDR", "ul_qual_HDR");
       return ctx.reply(
-        `✅ Language: *${pend.language}*\n\n📺 Quality select karo (file size missing, auto-detect fail):`,
+        `✅ Language: *${pend.language}*\n\n📺 Quality select karo (resolution/runtime se detect nahi hui):`,
         { parse_mode: "Markdown", reply_markup: kb }
       );
     }
@@ -3253,6 +3271,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const pend = await getPendingUpload(uid);
       if (!pend) return ctx.answerCallbackQuery({ text: "❌ No active upload. Pehle file bhejein.", show_alert: true });
       pend.quality = data.slice("ul_qual_".length);
+      pend.quality_source = "manual";
       await setPendingUpload(uid, pend);
       await ctx.answerCallbackQuery({ text: `✅ Quality: ${pend.quality} — Saving...` });
       return finishUpload(ctx, pend, uid);
