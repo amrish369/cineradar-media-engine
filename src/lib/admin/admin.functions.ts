@@ -133,6 +133,15 @@ export const listMovies = createServerFn({ method: "POST" })
     return { rows: rows ?? [], total: count ?? 0 };
   });
 
+export const listMovieCatalogAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { search?: string }) => z.object({ search: z.string().max(200).default("") }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { listMovieCatalog } = await import("@/lib/telegram/movie-catalog.server");
+    return await listMovieCatalog(data.search);
+  });
+
 export const updateMovieAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: number; patch: Record<string, any> }) => d)

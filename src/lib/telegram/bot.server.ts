@@ -27,6 +27,15 @@ import {
   isAdmin,
 } from "./config.server";
 import { MOOD_MAP, detectMood } from "./mood";
+import {
+  filesForLanguage,
+  filesForQuality,
+  groupMovieFiles,
+  movieLanguageOptions,
+  movieQualityOptions,
+  qualityLabel,
+  type MovieGroup,
+} from "./movie-catalog";
 import { formatSeasonStatusLine, seriesStatusForRows } from "./series-status.server";
 import {
   getIndianMoviesByType,
@@ -345,24 +354,99 @@ function movieRowLabel(m: MovieRow): string {
 
 function buildResultsMessage(
   query: string,
-  ids: number[],
-  movies: MovieRow[],
+  key: string,
+  groups: MovieGroup<MovieRow>[],
   page: number,
-  requestLabel?: string,
 ): { text: string; keyboard: InlineKeyboard; pages: number } {
-  const total = ids.length;
+  const total = groups.length;
   const pages = Math.max(1, Math.ceil(total / RESULTS_PER_PAGE));
   const p = Math.min(Math.max(1, page), pages);
   const start = (p - 1) * RESULTS_PER_PAGE;
-  const slice = movies.slice(start, start + RESULTS_PER_PAGE);
+  const slice = groups.slice(start, start + RESULTS_PER_PAGE);
   let text = `👋 *Hey,*\n\n📽️ *I found some results for your query* 👉 *${escapeMarkdown(query)}*`;
+  if (slice.some((g) => g.files.length > 1)) text += `\n\n🎬 Movie chunein → phir quality aur language.`;
   if (pages > 1) text += `\n\n_Page ${p}/${pages}_`;
   const kb = new InlineKeyboard();
   kb.url("📷 Instagram", INSTAGRAM_URL).row();
-  slice.forEach((m) => {
-    kb.text(movieRowLabel(m), `send_${m.id}`).row();
+  slice.forEach((group, i) => {
+    const only = group.files[0];
+    if (group.files.length === 1 && only) {
+      kb.text(movieRowLabel(only), `send_${only.id}`).row();
+      return;
+    }
+    kb.text(movieGroupButtonLabel(group), `mg|${key}|${start + i}`).row();
   });
   return { text, keyboard: kb, pages };
+}
+
+function movieGroupButtonLabel(group: MovieGroup<MovieRow>): string {
+  const qualities = movieQualityOptions(group.files).map((o) => (o.quality === "Other" ? null : o.quality)).filter(Boolean);
+  const name = `${group.title}${group.year ? ` (${group.year})` : ""}`;
+  const tail = ` · ${group.files.length} files${qualities.length ? ` · ${qualities.join("/")}` : ""}`;
+  return `🎬 ${name.slice(0, Math.max(12, 62 - tail.length))}${tail}`.slice(0, 64);
+}
+
+/** Search payload rows → the same movie groups the results page showed. */
+async function movieGroupsForSearchKey(key: string): Promise<{ query: string; groups: MovieGroup<MovieRow>[] } | null> {
+  const payload = key ? await getPayload(key) : null;
+  if (!payload || payload.kind !== "search" || !Array.isArray(payload.ids)) return null;
+  const rows = await fetchMoviesByIds(payload.ids as number[]);
+  const byId = new Map(rows.map((m) => [m.id, m]));
+  const ranked = visibleSeriesRows((payload.ids as number[]).map((id) => byId.get(id)).filter(Boolean) as MovieRow[]);
+  return { query: payload.query || "", groups: groupMovieFiles(ranked) };
+}
+
+/**
+ * Movie → quality → language → file. Steps with only one choice are skipped.
+ * Returns the single file to deliver when the choices narrow down to exactly one.
+ */
+async function renderMovieGroupView(
+  ctx: Context,
+  key: string,
+  index: number,
+  group: MovieGroup<MovieRow>,
+  quality: string | null,
+  language: string | null,
+): Promise<MovieRow | null> {
+  const name = `${group.title}${group.year ? ` (${group.year})` : ""}`;
+  const backToResults = `pg|${key}|${Math.floor(index / RESULTS_PER_PAGE) + 1}`;
+  const qualities = movieQualityOptions(group.files);
+  const kb = new InlineKeyboard();
+  let text = `🎬 *${escapeMarkdown(name)}*\n📦 ${group.files.length} file(s)`;
+
+  if (quality === null && qualities.length > 1) {
+    text += `\n\n📺 *Download quality chunein:*`;
+    qualities.forEach((o) => kb.text(`📺 ${qualityLabel(o.quality)} · ${o.count} file(s)`, `mq|${key}|${index}|${o.quality}`).row());
+    kb.text("⬅️ Back", backToResults);
+    await showSeriesView(ctx, text, kb, true);
+    return null;
+  }
+
+  const q = quality ?? qualities[0]?.quality ?? "*";
+  const inQuality = filesForQuality(group.files, q);
+  const languages = movieLanguageOptions(inQuality);
+  const backToQualities = qualities.length > 1 ? `mg|${key}|${index}` : backToResults;
+  if (q !== "*") text += `\n📺 ${qualityLabel(q)}`;
+
+  if (language === null && languages.length > 1) {
+    text += `\n\n🌐 *Language chunein:*`;
+    languages.forEach((o, i) => kb.text(`🌐 ${o.language} · ${o.count} file(s)`, `ml|${key}|${index}|${q}|${i}`).row());
+    kb.text(`🌐 Sabhi languages · ${inQuality.length} file(s)`, `ml|${key}|${index}|${q}|*`).row();
+    kb.text("⬅️ Back", backToQualities);
+    await showSeriesView(ctx, text, kb, true);
+    return null;
+  }
+
+  const langName = language === null || language === "*" ? "*" : (languages[Number(language)]?.language ?? "*");
+  const files = filesForLanguage(inQuality, langName);
+  if (files.length === 1 && files[0]) return files[0];
+  if (langName !== "*") text += ` · 🌐 ${langName}`;
+  text += `\n\n⬇️ *File chunein:*`;
+  files.slice(0, 40).forEach((m) => kb.text(movieRowLabel(m), `send_${m.id}`).row());
+  const back = languages.length > 1 ? `mq|${key}|${index}|${q}` : backToQualities;
+  kb.text("⬅️ Back", back);
+  await showSeriesView(ctx, text, kb, true);
+  return null;
 }
 
 type SeriesCatalogPayload = {
@@ -830,7 +914,9 @@ async function renderSearchResults(
   }
   const ids = ranked.map((m) => m.id);
   const key = editKey || (await storePayload({ kind: "search", query, ids }));
-  const { text, keyboard, pages } = buildResultsMessage(query, ids, ranked, page);
+  // One button per movie; its files open as quality → language choices.
+  const groups = groupMovieFiles(ranked);
+  const { text, keyboard, pages } = buildResultsMessage(query, key, groups, page);
   if (pages > 1) {
     keyboard.row();
     if (page > 1) keyboard.text("⬅️ Previous", `pg|${key}|${page - 1}`);
@@ -3126,8 +3212,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       return finishUpload(ctx, pend, uid);
     }
 
-    if (data.startsWith("send_")) {
-      const id = Number(data.slice("send_".length));
+    const deliverMovieById = async (id: number) => {
       const m = await fetchMovieById(id);
       if (!m) return ctx.answerCallbackQuery({ text: "❌ Movie not found", show_alert: true });
       
@@ -3195,6 +3280,28 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         } catch {}
         return ctx.answerCallbackQuery({ text: "❌ Delivery failed", show_alert: true });
       }
+    };
+
+    if (data.startsWith("send_")) {
+      return deliverMovieById(Number(data.slice("send_".length)));
+    }
+
+    // Grouped movie results: mg|key|i (quality list), mq|key|i|q (languages), ml|key|i|q|lang (files).
+    if (data.startsWith("mg|") || data.startsWith("mq|") || data.startsWith("ml|")) {
+      const [kind, key = "", idx = "", quality, language] = data.split("|");
+      const found = await movieGroupsForSearchKey(key);
+      const index = Number(idx);
+      const group = found && Number.isInteger(index) ? found.groups[index] : undefined;
+      if (!group) {
+        return ctx.answerCallbackQuery({ text: "⌛ Search expire ho gaya — dobara search karein.", show_alert: true });
+      }
+      const single = await renderMovieGroupView(
+        ctx, key, index, group,
+        kind === "mg" ? null : (quality ?? null),
+        kind === "ml" ? (language ?? null) : null,
+      );
+      if (single) return deliverMovieById(single.id);
+      return ctx.answerCallbackQuery();
     }
 
     if (data.startsWith("pg|")) {
