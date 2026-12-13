@@ -1,7 +1,12 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { onlyMovies } from "./series-catalog.server";
+import { matchKey } from "./caption.server";
 import {
+  REQUESTABLE_QUALITIES,
+  buildMovieEntries,
   groupMovieFiles,
+  movieFranchiseParts,
+  parseQualityRequest,
   movieLanguageOptions,
   movieLanguages,
   movieQualityOptions,
@@ -35,13 +40,40 @@ export async function listMovieCatalog(search: string) {
     if (page === MAX_PAGES - 1) truncated = true;
   }
 
-  const groups = groupMovieFiles(rows).sort(
-    (x, y) =>
+  // A→Z by franchise name, so Baaghi, Baaghi 2, Baaghi 3 sit together in part order.
+  const groups = groupMovieFiles(rows).sort((x, y) => {
+    const fx = movieFranchiseParts(x.title);
+    const fy = movieFranchiseParts(y.title);
+    return (
+      fx.base.localeCompare(fy.base, "en", { sensitivity: "base", numeric: true }) ||
+      fx.part - fy.part ||
       x.title.localeCompare(y.title, "en", { sensitivity: "base", numeric: true }) ||
-      (x.year ?? 0) - (y.year ?? 0),
-  );
-  const movies = groups.map((g) => ({
+      (x.year ?? 0) - (y.year ?? 0)
+    );
+  });
+  const franchiseOf = new Map<number, { key: string; title: string; size: number }>();
+  for (const e of buildMovieEntries(groups)) {
+    if (e.kind !== "franchise") continue;
+    for (const gi of e.groups)
+      franchiseOf.set(gi, { key: e.key, title: e.title, size: e.groups.length });
+  }
+  const qualityRequests = await pendingQualityRequests();
+  const requestsFor = (title: string, year: number | null) => {
+    const counts = new Map<string, number>();
+    const k = matchKey(title);
+    for (const r of qualityRequests) {
+      if (r.key !== k || (r.year && year && r.year !== year)) continue;
+      counts.set(r.quality, (counts.get(r.quality) ?? 0) + 1);
+    }
+    return [...counts].map(([quality, count]) => ({ quality, count }));
+  };
+  const movies = groups.map((g, gi) => ({
     key: g.key,
+    franchise: franchiseOf.get(gi) ?? null,
+    missingQualities: REQUESTABLE_QUALITIES.filter(
+      (q) => !movieQualityOptions(g.files).some((o) => o.quality === q),
+    ) as string[],
+    qualityRequests: requestsFor(g.title, g.year),
     title: g.title,
     year: g.year,
     tmdb_id: g.tmdb_id,
@@ -62,4 +94,25 @@ export async function listMovieCatalog(search: string) {
     })),
   }));
   return { movies, totalMovies: movies.length, totalFiles: rows.length, truncated };
+}
+
+/** Pending "[Quality: …]" requests from users, for the dashboard's per-movie counts. */
+async function pendingQualityRequests(): Promise<
+  { key: string; year: number | null; quality: string }[]
+> {
+  const { data, error } = await supabaseAdmin
+    .from("requests")
+    .select("title")
+    .eq("status", "pending")
+    .ilike("title", "%[Quality:%")
+    .limit(2000);
+  if (error) return [];
+  const out: { key: string; year: number | null; quality: string }[] = [];
+  for (const r of (data ?? []) as { title: string }[]) {
+    const parsed = parseQualityRequest(r.title);
+    if (!parsed.quality) continue;
+    const year = Number((parsed.title.match(/\((\d{4})\)/) || [])[1]) || null;
+    out.push({ key: matchKey(parsed.title), year, quality: parsed.quality });
+  }
+  return out;
 }

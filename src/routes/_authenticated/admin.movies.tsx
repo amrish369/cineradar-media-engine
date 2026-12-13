@@ -58,6 +58,9 @@ type MovieFile = {
 };
 type MovieCard = {
   key: string;
+  franchise: { key: string; title: string; size: number } | null;
+  missingQualities: string[];
+  qualityRequests: { quality: string; count: number }[];
   title: string;
   year: number | null;
   tmdb_id: number | null;
@@ -213,6 +216,9 @@ function MoviesPage() {
           const isOpen = open.has(movie.key);
           const letter = letterOf(movie.title);
           const newLetter = i === 0 || letterOf(movies[i - 1].title) !== letter;
+          const newFranchise =
+            !!movie.franchise && movies[i - 1]?.franchise?.key !== movie.franchise.key;
+          const inFranchise = !!movie.franchise;
           return (
             <div
               key={movie.key}
@@ -224,7 +230,17 @@ function MoviesPage() {
                   {letter}
                 </div>
               )}
-              <Card className="overflow-hidden">
+              {newFranchise && movie.franchise && (
+                <div className="px-1 pt-2 pb-1 text-sm font-semibold">
+                  🎞️ {movie.franchise.title} Collection{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    · {movie.franchise.size} movies (bot mein ek button)
+                  </span>
+                </div>
+              )}
+              <Card
+                className={`overflow-hidden ${inFranchise ? "ml-4 border-l-4 border-l-primary/40" : ""}`}
+              >
                 <button
                   type="button"
                   className="w-full flex items-center gap-3 p-3 text-left hover:bg-muted/40"
@@ -244,6 +260,20 @@ function MoviesPage() {
                       {movie.fileCount} file{movie.fileCount === 1 ? "" : "s"} ·{" "}
                       {movie.languages.join(", ")}
                     </div>
+                    {(movie.missingQualities.length > 0 || movie.qualityRequests.length > 0) && (
+                      <div className="text-xs mt-0.5 flex flex-wrap gap-x-2">
+                        {movie.missingQualities.length > 0 && (
+                          <span className="text-muted-foreground">
+                            Missing: {movie.missingQualities.join(", ")}
+                          </span>
+                        )}
+                        {movie.qualityRequests.map((r) => (
+                          <span key={r.quality} className="text-amber-700">
+                            📩 {r.quality} × {r.count} request{r.count === 1 ? "" : "s"}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex gap-1 flex-wrap justify-end max-w-[45%]">
                     {movie.qualities.map((q) => (

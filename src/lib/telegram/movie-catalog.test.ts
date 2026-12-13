@@ -10,6 +10,12 @@ import {
   movieQualityOptions,
   qualityBucket,
   type MovieCatalogRow,
+  buildMovieEntries,
+  fileMatchesRequestedQuality,
+  movieFranchiseParts,
+  movieQualityChoices,
+  parseQualityRequest,
+  qualityRequestTitle,
 } from "./movie-catalog";
 
 let id = 0;
@@ -132,7 +138,9 @@ describe("bot wiring", () => {
   const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
   it("search results show one button per movie and route mg/mq/ml callbacks", () => {
     expect(src).toContain("const groups = groupMovieFiles(ranked);");
-    expect(src).toContain("`mg|${key}|${start + i}`");
+    expect(src).toContain("`mg|${key}|${entry.group}`");
+    expect(src).toContain("`mf|${key}|${entry.groups[0]}`");
+    expect(src).toContain('data.startsWith("mrq|")');
     expect(src).toContain(
       'data.startsWith("mg|") || data.startsWith("mq|") || data.startsWith("ml|")',
     );
@@ -140,5 +148,81 @@ describe("bot wiring", () => {
   it("files from the grouped view still go through the normal delivery (force-join checked)", () => {
     expect(src).toContain("if (single) return deliverMovieById(single.id);");
     expect(src).toContain('return deliverMovieById(Number(data.slice("send_".length)));');
+  });
+});
+
+describe("franchises", () => {
+  it("splits sequel numbers, chapters and Roman parts", () => {
+    expect(movieFranchiseParts("Baaghi 3")).toEqual({ base: "Baaghi", part: 3, numbered: true });
+    expect(movieFranchiseParts("Stree 2: Sarkate Ka Aatank").base).toBe("Stree");
+    expect(movieFranchiseParts("KGF Chapter 2")).toEqual({ base: "KGF", part: 2, numbered: true });
+    expect(movieFranchiseParts("Rocky IV").part).toBe(4);
+    expect(movieFranchiseParts("Baaghi")).toEqual({ base: "Baaghi", part: 1, numbered: false });
+  });
+  it("leaves titles that only contain a number alone", () => {
+    for (const t of ["Article 15", "Section 375", "3 Idiots", "2 States", "Malcolm X", "Fast X"]) {
+      expect(movieFranchiseParts(t).numbered).toBe(false);
+    }
+  });
+  const rows = [
+    { id: 1, title: "Baaghi 3 2020 Hindi 720p", year: 2020, language: "Hindi", quality: "720p" },
+    { id: 2, title: "Baaghi 2016 Hindi 1080p", year: 2016, language: "Hindi", quality: "1080p" },
+    { id: 3, title: "Baaghi 2 2018 Hindi 480p", year: 2018, language: "Hindi", quality: "480p" },
+    { id: 4, title: "Don 1978 480p", year: 1978, language: "Hindi", quality: "480p" },
+    { id: 5, title: "Don 2006 720p", year: 2006, language: "Hindi", quality: "720p" },
+    { id: 6, title: "Baaghi 3 2020 Hindi 1080p", year: 2020, language: "Hindi", quality: "1080p" },
+  ];
+  it("puts Baaghi, Baaghi 2 and Baaghi 3 under one entry, in part order", () => {
+    const groups = groupMovieFiles(rows);
+    const entries = buildMovieEntries(groups);
+    const f = entries.find((e) => e.kind === "franchise");
+    expect(f && f.kind === "franchise" && f.title).toBe("Baaghi");
+    expect(f && f.kind === "franchise" && f.groups.map((i) => groups[i].title)).toEqual([
+      "Baaghi",
+      "Baaghi 2",
+      "Baaghi 3",
+    ]);
+  });
+  it("keeps same-name movies of different years separate when there is no numbered sequel", () => {
+    const entries = buildMovieEntries(groupMovieFiles(rows));
+    expect(entries.filter((e) => e.kind === "movie")).toHaveLength(2);
+    expect(entries).toHaveLength(3);
+  });
+  it("never puts web-series files into a franchise", () => {
+    const groups = groupMovieFiles([
+      { id: 7, title: "Mirzapur S01 Combined", year: 2018, language: "Hindi", quality: "720p" },
+      { id: 8, title: "Mirzapur S02 Combined", year: 2020, language: "Hindi", quality: "720p" },
+    ]);
+    expect(buildMovieEntries(groups).every((e) => e.kind === "movie")).toBe(true);
+  });
+});
+
+describe("quality requests", () => {
+  it("lists missing standard qualities as requestable (count 0)", () => {
+    const choices = movieQualityChoices([
+      { id: 1, title: "X 720p", year: 2020, language: "Hindi", quality: "720p" },
+    ]);
+    expect(choices).toEqual([
+      { quality: "480p", count: 0 },
+      { quality: "720p", count: 1 },
+      { quality: "1080p", count: 0 },
+      { quality: "4K", count: 0 },
+    ]);
+  });
+  it("round-trips the request title and matches only the requested quality", () => {
+    const t = qualityRequestTitle("Baaghi 2", 2018, "1080p");
+    expect(t).toBe("Baaghi 2 (2018) [Quality: 1080p]");
+    expect(parseQualityRequest(t)).toEqual({ title: "Baaghi 2 (2018)", quality: "1080p" });
+    expect(fileMatchesRequestedQuality({ title: "Baaghi 2", quality: "1080p" }, t)).toBe(true);
+    expect(fileMatchesRequestedQuality({ title: "Baaghi 2", quality: "720p" }, t)).toBe(false);
+    expect(
+      fileMatchesRequestedQuality({ title: "Baaghi 2", quality: "720p" }, "Baaghi 2 (2018)"),
+    ).toBe(true);
+    expect(parseQualityRequest(qualityRequestTitle("Kalki", null, "4K")).quality).toBe("4K");
+  });
+  it("auto-delivery, verify and admin Fulfil all check the requested quality", () => {
+    const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+    expect(src.match(/fileMatchesRequestedQuality\(/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(src).toContain("findPendingRequest(uid, title)");
   });
 });

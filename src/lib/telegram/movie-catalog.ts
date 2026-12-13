@@ -249,3 +249,151 @@ export function movieLanguageOptions<T extends MovieCatalogRow>(
 export function filesForLanguage<T extends MovieCatalogRow>(files: T[], language: string): T[] {
   return files.filter((f) => language === "*" || movieLanguages(f).includes(language));
 }
+
+// ─── Franchises (Baaghi, Baaghi 2, Baaghi 3 → one button) ───
+
+const ROMAN_PARTS: Record<string, number> = {
+  II: 2,
+  III: 3,
+  IV: 4,
+  VI: 6,
+  VII: 7,
+  VIII: 8,
+  IX: 9,
+};
+const PART_WORDS = /^(part|chapter|vol|volume)$/i;
+
+/**
+ * Split a movie name into its franchise base and part number.
+ * "Baaghi 3" → { base: "Baaghi", part: 3 }, "Stree 2: Sarkate Ka Aatank" → { base: "Stree", part: 2 },
+ * "KGF Chapter 2" → { base: "KGF", part: 2 }, "Baaghi" → { base: "Baaghi", part: 1 }.
+ * Only single-digit parts (2–9) and Roman II–IX count, so "Article 15" or "Section 375" stay as they are.
+ */
+export function movieFranchiseParts(title: string): {
+  base: string;
+  part: number;
+  numbered: boolean;
+} {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i].replace(/[^\p{L}\p{N}]/gu, "");
+    let part: number | null = null;
+    const baseEnd = i;
+    if (PART_WORDS.test(w)) {
+      const next = (words[i + 1] || "").replace(/[^\p{L}\p{N}]/gu, "");
+      if (/^[1-9]$/.test(next)) part = Number(next);
+      else if (ROMAN_PARTS[next]) part = ROMAN_PARTS[next];
+    } else if (/^[2-9]$/.test(w)) {
+      part = Number(w);
+    } else if (ROMAN_PARTS[w]) {
+      part = ROMAN_PARTS[w];
+    }
+    if (part === null) continue;
+    const base = words
+      .slice(0, baseEnd)
+      .join(" ")
+      .replace(/[:\-–—,]+$/, "")
+      .trim();
+    if (/\p{L}{2,}/u.test(base)) return { base, part, numbered: true };
+    break;
+  }
+  return { base: title.trim(), part: 1, numbered: false };
+}
+
+export function franchiseKey(title: string): string {
+  return normalizeSeriesName(movieFranchiseParts(title).base);
+}
+
+/** A search/catalog entry: one movie, or a franchise holding several movies (indexes into groups). */
+export type MovieEntry =
+  | { kind: "movie"; group: number }
+  | { kind: "franchise"; key: string; title: string; groups: number[] };
+
+/**
+ * Put sequels of one franchise under one entry. Needs at least two different movies and
+ * at least one numbered part ("Baaghi 2"), so Don (1978) and Don (2006) alone stay separate.
+ * Web-series groups ("row:" keys) never join a franchise. Entries keep search order.
+ */
+export function buildMovieEntries<T extends MovieCatalogRow>(
+  groups: MovieGroup<T>[],
+): MovieEntry[] {
+  const byKey = new Map<string, number[]>();
+  const numbered = new Set<string>();
+  groups.forEach((g, i) => {
+    if (g.key.startsWith("row:")) return;
+    const parts = movieFranchiseParts(g.title);
+    const key = normalizeSeriesName(parts.base);
+    if (!key) return;
+    if (parts.numbered) numbered.add(key);
+    byKey.set(key, [...(byKey.get(key) ?? []), i]);
+  });
+  const entries: MovieEntry[] = [];
+  const placed = new Set<string>();
+  groups.forEach((g, i) => {
+    const key = g.key.startsWith("row:")
+      ? ""
+      : normalizeSeriesName(movieFranchiseParts(g.title).base);
+    const members = key ? (byKey.get(key) ?? []) : [];
+    if (!key || members.length < 2 || !numbered.has(key)) {
+      entries.push({ kind: "movie", group: i });
+      return;
+    }
+    if (placed.has(key)) return;
+    placed.add(key);
+    const ordered = [...members].sort((a, b) => {
+      const pa = movieFranchiseParts(groups[a].title).part;
+      const pb = movieFranchiseParts(groups[b].title).part;
+      return pa - pb || (groups[a].year ?? 9999) - (groups[b].year ?? 9999);
+    });
+    const first = groups[ordered[0]];
+    entries.push({
+      kind: "franchise",
+      key,
+      title: movieFranchiseParts(first.title).base,
+      groups: ordered,
+    });
+  });
+  return entries;
+}
+
+// ─── Quality requests ───
+
+/** Qualities every movie offers as buttons: available ones open files, missing ones can be requested. */
+export const REQUESTABLE_QUALITIES = ["480p", "720p", "1080p", "4K"] as const;
+
+/** Every quality button for a movie: available buckets with counts plus missing standard ones (count 0). */
+export function movieQualityChoices<T extends MovieCatalogRow>(
+  files: T[],
+): { quality: string; count: number }[] {
+  const have = movieQualityOptions(files);
+  const counts = new Map(have.map((o) => [o.quality, o.count]));
+  for (const q of REQUESTABLE_QUALITIES) if (!counts.has(q)) counts.set(q, 0);
+  return sortQualities(counts.keys()).map((quality) => ({
+    quality,
+    count: counts.get(quality) ?? 0,
+  }));
+}
+
+const QUALITY_TAG = /\s*\[Quality:\s*([^\]]+)\]\s*$/i;
+
+/** Request title for one quality of a movie: "Baaghi 2 (2018) [Quality: 1080p]". */
+export function qualityRequestTitle(title: string, year: number | null, quality: string): string {
+  return `${title}${year ? ` (${year})` : ""} [Quality: ${quality}]`;
+}
+
+/** Split a request title into the movie part and the requested quality (null for normal requests). */
+export function parseQualityRequest(reqTitle: string): { title: string; quality: string | null } {
+  const m = QUALITY_TAG.exec(reqTitle);
+  if (!m) return { title: reqTitle, quality: null };
+  const q = bucketFrom(m[1]) ?? (m[1].trim() === "Other" ? "Other" : null);
+  return { title: reqTitle.replace(QUALITY_TAG, "").trim(), quality: q };
+}
+
+/** True when an uploaded file satisfies a request's quality (normal requests accept any quality). */
+export function fileMatchesRequestedQuality(
+  row: Pick<MovieCatalogRow, "quality" | "title">,
+  reqTitle: string,
+): boolean {
+  const { quality } = parseQualityRequest(reqTitle);
+  return quality === null || qualityBucket(row) === quality;
+}
