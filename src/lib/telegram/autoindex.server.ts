@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getSettings } from "./settings.server";
-import { parseCaption, qualityFromSize, humanSize } from "./caption.server";
+import { parseCaption, humanSize } from "./caption.server";
+import { detectUploadQuality } from "./quality-detect";
 import { tmdbVerify } from "./tmdb.server";
 import { withSeriesTag } from "./smart-parse.server";
 import { buildSearchText, generateAliases } from "./search.server";
@@ -14,13 +15,24 @@ export interface IndexResult {
   size?: string | null;
 }
 
-function extractFile(msg: any): { file_id: string; file_size: number | null; file_kind: "video" | "document"; file_name: string | null } | null {
+function extractFile(msg: any): {
+  file_id: string;
+  file_size: number | null;
+  file_kind: "video" | "document";
+  file_name: string | null;
+  width?: number | null;
+  height?: number | null;
+  duration?: number | null;
+} | null {
   if (msg?.video) {
     return {
       file_id: msg.video.file_id,
       file_size: msg.video.file_size ?? null,
       file_kind: "video",
       file_name: msg.video.file_name ?? null,
+      width: msg.video.width ?? null,
+      height: msg.video.height ?? null,
+      duration: msg.video.duration ?? null,
     };
   }
   if (msg?.document) {
@@ -38,7 +50,11 @@ function extractFile(msg: any): { file_id: string; file_size: number | null; fil
  * Index (or refresh) one storage-channel post as a movie row.
  * Only runs for the configured storage channel and when auto-index is ON.
  */
-export async function indexChannelPost(msg: any, isEdit = false, force = false): Promise<IndexResult> {
+export async function indexChannelPost(
+  msg: any,
+  isEdit = false,
+  force = false,
+): Promise<IndexResult> {
   const s = await getSettings();
   if (!s.auto_index && !force) return { status: "skipped", reason: "auto-index off" };
 
@@ -54,25 +70,34 @@ export async function indexChannelPost(msg: any, isEdit = false, force = false):
   let parsed = parseCaption((msg.caption || "").toString());
   if ((!parsed.name || parsed.name.split(/\s+/).length > 7) && file.file_name) {
     const fromFile = parseCaption(file.file_name);
-    if (fromFile.name) parsed = { ...fromFile, year: fromFile.year ?? parsed.year, language: parsed.language ?? fromFile.language, quality: parsed.quality ?? fromFile.quality };
+    if (fromFile.name)
+      parsed = {
+        ...fromFile,
+        year: fromFile.year ?? parsed.year,
+        language: parsed.language ?? fromFile.language,
+        quality: parsed.quality ?? fromFile.quality,
+      };
   }
   if (!parsed.name || parsed.name.length < 2) {
     return { status: "skipped", reason: "no usable title in caption/filename" };
   }
 
-  const quality = parsed.quality || qualityFromSize(file.file_size);
-
   // Duplicate guards -------------------------------------------------
   const { data: byMessage } = await supabaseAdmin
-    .from("movies").select("id")
+    .from("movies")
+    .select("id")
     .eq("storage_chat_id", chatId)
     .eq("storage_message_id", msg.message_id)
     .maybeSingle();
 
   if (!isEdit && !byMessage) {
     const { data: byFile } = await supabaseAdmin
-      .from("movies").select("id").eq("file_id", file.file_id).maybeSingle();
-    if (byFile) return { status: "skipped", reason: "file already indexed", id: (byFile as any).id };
+      .from("movies")
+      .select("id")
+      .eq("file_id", file.file_id)
+      .maybeSingle();
+    if (byFile)
+      return { status: "skipped", reason: "file already indexed", id: (byFile as any).id };
   }
 
   // TMDB verification (best effort)
@@ -82,6 +107,16 @@ export async function indexChannelPost(msg: any, isEdit = false, force = false):
   } catch (e) {
     console.error("[autoindex] tmdbVerify", (e as Error).message);
   }
+
+  // Quality: real video resolution → name tag → size ÷ runtime (Telegram duration or TMDB runtime).
+  const quality = detectUploadQuality({
+    width: file.width,
+    height: file.height,
+    duration: file.duration,
+    fileSize: file.file_size,
+    name: [msg.caption || "", file.file_name || ""].join(" ").trim(),
+    runtimeMinutes: verified?.runtime ?? null,
+  }).quality;
 
   const title = verified?.title ? withSeriesTag(verified.title, parsed.name) : parsed.name;
   const year = verified?.year ?? parsed.year ?? null;
@@ -136,13 +171,19 @@ export async function indexChannelPost(msg: any, isEdit = false, force = false):
     const { error } = await supabaseAdmin.from("movies").update(row).eq("id", targetId);
     if (error) return { status: "error", reason: error.message };
     return {
-      status: "updated", id: targetId, title,
-      quality: quality ?? null, size: humanSize(file.file_size),
+      status: "updated",
+      id: targetId,
+      title,
+      quality: quality ?? null,
+      size: humanSize(file.file_size),
     };
   }
 
   const { data: inserted, error } = await supabaseAdmin
-    .from("movies").insert(row as any).select("id").single();
+    .from("movies")
+    .insert(row as any)
+    .select("id")
+    .single();
   if (error) return { status: "error", reason: error.message };
 
   return {

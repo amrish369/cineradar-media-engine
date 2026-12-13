@@ -8,6 +8,7 @@ import {
   deleteMovieAdmin,
   reArchiveMovie,
   autoMatchTmdbBatch,
+  redetectQualityAdmin,
 } from "@/lib/admin/admin.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -158,6 +159,7 @@ function MoviesPage() {
           </span>
         </h1>
         <AutoMatchButton onDone={refresh} />
+        <QualityRedetectButton onDone={refresh} />
         {selected.size > 0 && (
           <Button variant="destructive" size="sm" onClick={bulkDelete}>
             <Trash2 className="h-4 w-4 mr-2" />
@@ -510,5 +512,88 @@ function AutoMatchButton({ onDone }: { onDone: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+type QualityChange = { id: number; title: string; from: string | null; to: string; how: string };
+
+// Purani files jinki quality khali hai: naam ka tag ya size ÷ TMDB runtime se quality bharo.
+function QualityRedetectButton({ onDone }: { onDone: () => void }) {
+  const run = useServerFn(redetectQualityAdmin);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ changes: QualityChange[]; manual: number } | null>(null);
+
+  const scan = async (apply: boolean) => {
+    setBusy(true);
+    let afterId = 0;
+    const changes: QualityChange[] = [];
+    let manual = 0;
+    try {
+      for (let i = 0; i < 100; i++) {
+        const r = await run({ data: { afterId, batch: 500, apply } });
+        changes.push(...r.changes);
+        manual += r.manual;
+        afterId = r.lastId;
+        if (r.done) break;
+      }
+      if (apply) {
+        toast.success(`${changes.length} files ki quality update hui`);
+        setPreview(null);
+        onDone();
+      } else {
+        setPreview({ changes, manual });
+      }
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => scan(false)}>
+        {busy && !preview ? "Checking…" : "🔍 Missing quality detect"}
+      </Button>
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Missing quality — preview</DialogTitle>
+          </DialogHeader>
+          {preview && (
+            <div className="space-y-2 text-sm">
+              <p>
+                {preview.changes.length} files ki quality mil gayi. {preview.manual} files ke liye
+                runtime/naam nahi mila — unhe manually edit karein.
+              </p>
+              <div className="max-h-80 overflow-auto rounded border">
+                <table className="w-full text-xs">
+                  <tbody>
+                    {preview.changes.slice(0, 300).map((c) => (
+                      <tr key={c.id} className="border-t">
+                        <td className="p-1.5 font-mono text-muted-foreground">#{c.id}</td>
+                        <td className="p-1.5 max-w-[260px] truncate" title={c.title}>
+                          {c.title}
+                        </td>
+                        <td className="p-1.5 font-medium">{c.to}</td>
+                        <td className="p-1.5 text-muted-foreground">{c.how}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPreview(null)}>
+              Cancel
+            </Button>
+            <Button disabled={busy || !preview?.changes.length} onClick={() => scan(true)}>
+              {busy ? "Saving…" : `Apply ${preview?.changes.length ?? 0}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

@@ -142,6 +142,23 @@ export const listMovieCatalogAdmin = createServerFn({ method: "POST" })
     return await listMovieCatalog(data.search);
   });
 
+export const redetectQualityAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { afterId?: number; batch?: number; apply?: boolean }) =>
+    z
+      .object({
+        afterId: z.number().int().min(0).default(0),
+        batch: z.number().int().min(1).max(1000).default(500),
+        apply: z.boolean().default(false),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { redetectMissingQuality } = await import("@/lib/telegram/quality-redetect.server");
+    return await redetectMissingQuality(data);
+  });
+
 export const updateMovieAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: number; patch: Record<string, any> }) => d)
