@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { checkIsAdmin } from "@/lib/admin/admin.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { Menu, X, LayoutDashboard, Film, Users, Send, Bot as BotIcon, LogOut, Settings, HardDrive, Inbox, Tv, MessagesSquare, Megaphone } from "lucide-react";
+import { Menu, X, LayoutDashboard, Film, Users, Send, Bot as BotIcon, LogOut, Settings, HardDrive, Inbox, Tv, MessagesSquare, Megaphone, Search as SearchIcon } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -86,6 +86,7 @@ function Layout() {
     { to: "/admin/series", label: "Web Series", icon: Tv },
     { to: "/admin/users", label: "Users", icon: Users },
     { to: "/admin/requests", label: "Requests", icon: Inbox },
+    { to: "/admin/searches", label: "Searches", icon: SearchIcon },
     { to: "/admin/broadcast", label: "Broadcast", icon: Send },
     { to: "/admin/discussion", label: "Discussion", icon: MessagesSquare },
     { to: "/admin/promotion", label: "Promotion", icon: Megaphone },

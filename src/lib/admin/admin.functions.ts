@@ -1373,3 +1373,251 @@ export const listPromoUsers = createServerFn({ method: "POST" })
     const { recentPromoUsers } = await import("@/lib/telegram/promo-join.server");
     return recentPromoUsers(data.id, data.status, 30);
   });
+
+// ─── Requests: grouped view + "file chuno → sab requesters ko bhej do" ───
+export const listRequestGroups = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { status?: "pending" | "fulfilled" | "all" }) =>
+    z.object({ status: z.enum(["pending", "fulfilled", "all"]).default("pending") }).parse(d ?? {}))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { groupRequests } = await import("./request-groups");
+    const FULL = "id,user_id,username,title,status,created_at,fulfilled_at,kind,series_key,season,episode";
+    const BASIC = "id,user_id,username,title,status,created_at,fulfilled_at";
+    const PAGE = 1000;
+    const MAX = 20000;
+    let cols = FULL;
+    const rows: any[] = [];
+    for (let from = 0; from < MAX; from += PAGE) {
+      let q = (supabaseAdmin as any).from("requests").select(cols)
+        .order("created_at", { ascending: false }).range(from, from + PAGE - 1);
+      if (data.status === "pending") q = q.neq("status", "fulfilled");
+      if (data.status === "fulfilled") q = q.eq("status", "fulfilled");
+      const { data: page, error } = await q;
+      if (error) {
+        // Older databases without the season/episode columns.
+        if (cols === FULL && /column|schema cache/i.test(error.message)) { cols = BASIC; from -= PAGE; continue; }
+        throw new Error(error.message);
+      }
+      rows.push(...(page ?? []));
+      if (!page || page.length < PAGE) break;
+    }
+    const groups = groupRequests(rows).map((g) => ({ ...g, requesters: g.requesters.slice(0, 50) }));
+    return { groups, totalRequests: rows.length, truncated: rows.length >= MAX };
+  });
+
+export const searchFilesForRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { query: string }) => z.object({ query: z.string().trim().min(2).max(200) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.claims);
+    const { fetchCandidatesFor } = await import("@/lib/telegram/db.server");
+    const { smartSearch } = await import("@/lib/telegram/search.server");
+    const list = await fetchCandidatesFor([data.query]);
+    const hits = smartSearch(list, data.query, { limit: 40 });
+    return {
+      rows: hits.map((m) => ({
+        id: m.id, title: m.title, year: m.year, quality: m.quality, language: m.language,
+        file_size: m.file_size, media_type: m.media_type ?? null,
+        archived: !!m.storage_message_id,
+      })),
+    };
+  });
+
+export const sendFileToRequesters = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { movieId: number; requestIds: number[] }) =>
+    z.object({
+      movieId: z.number().int().positive(),
+      requestIds: z.array(z.number().int().positive()).min(1).max(25),
+    }).parse(d))
+  .handler(async ({ context, data }) => {
+    const email = await assertAdmin(context.claims);
+    const { deliverFileToRequesters } = await import("@/lib/telegram/bot.server");
+    const res = await deliverFileToRequesters(data.movieId, data.requestIds);
+    const { logActivity } = await import("./admin.server");
+    await logActivity(email, "request.send_file", {
+      movie_id: data.movieId, requests: data.requestIds.length,
+      sent: res.sent, join_pending: res.joinPending, failed: res.failed.length,
+    });
+    return res;
+  });
+
+// ─── Search report ("kya search hua, kya nahi mila") ───
+type SearchReportRow = {
+  query: string; key: string; searches: number; users: number;
+  zeroSearches: number; lastResultCount: number; lastAt: string;
+};
+type SearchTotals = { searches: number; zeroSearches: number; users: number; uniqueQueries: number };
+export const getSearchReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { days?: number; zeroOnly?: boolean; search?: string; limit?: number }) =>
+    z.object({
+      days: z.number().int().min(1).max(90).default(7),
+      zeroOnly: z.boolean().default(false),
+      search: z.string().max(100).default(""),
+      limit: z.number().int().min(1).max(500).default(100),
+    }).parse(d ?? {}))
+  .handler(async ({ context, data }): Promise<{ ready: boolean; rows: SearchReportRow[]; totals: SearchTotals | null }> => {
+    await assertAdmin(context.claims);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { searchKey } = await import("@/lib/telegram/insights");
+    const [report, totals] = await Promise.all([
+      db.rpc("admin_search_report", {
+        p_days: data.days, p_limit: data.limit, p_zero_only: data.zeroOnly, p_search: searchKey(data.search) || null,
+      }),
+      db.rpc("admin_search_totals", { p_days: data.days }),
+    ]);
+    const err = report.error || totals.error;
+    if (err) {
+      if (/does not exist|could not find|schema cache/i.test(err.message)) {
+        return { ready: false, rows: [] as SearchReportRow[], totals: null as SearchTotals | null };
+      }
+      throw new Error(err.message);
+    }
+    const t = (totals.data ?? [])[0] ?? null;
+    return {
+      ready: true,
+      rows: (report.data ?? []).map((r: any): SearchReportRow => ({
+        query: r.query as string,
+        key: r.query_key as string,
+        searches: Number(r.searches),
+        users: Number(r.users),
+        zeroSearches: Number(r.zero_searches),
+        lastResultCount: Number(r.last_result_count),
+        lastAt: r.last_at as string,
+      })),
+      totals: (t ? {
+        searches: Number(t.searches), zeroSearches: Number(t.zero_searches),
+        users: Number(t.users), uniqueQueries: Number(t.unique_queries),
+      } : null) as SearchTotals | null,
+    };
+  });
+
+// ─── Dashboard: 30-day graph, today cards, top downloads ───
+export const getDashboardInsights = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.claims);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { istDay } = await import("@/lib/telegram/insights");
+    const today = istDay();
+    const istMidnight = new Date(`${today}T00:00:00+05:30`).toISOString();
+    const [daily, top, newToday, dlToday] = await Promise.all([
+      db.rpc("admin_daily_stats", { p_days: 30 }),
+      db.rpc("admin_top_downloads", { p_days: 30, p_limit: 10 }),
+      supabaseAdmin.from("tg_users").select("*", { count: "exact", head: true }).gte("joined_at", istMidnight),
+      db.from("download_logs").select("*", { count: "exact", head: true }).gte("created_at", istMidnight),
+    ]);
+    const missing = [daily.error, top.error, dlToday.error].some(
+      (e: any) => e && /does not exist|could not find|schema cache/i.test(e.message),
+    );
+    const row = (daily.data ?? []).find((d: any) => d.day === today);
+    return {
+      ready: !missing,
+      today: {
+        newUsers: newToday.count ?? 0,
+        downloads: dlToday.error ? null : (dlToday.count ?? 0),
+        activeUsers: row ? Number(row.active_users) : null,
+        requests: row ? Number(row.requests) : null,
+      },
+      daily: (daily.data ?? []).map((d: any) => ({
+        day: d.day as string,
+        newUsers: Number(d.new_users),
+        activeUsers: Number(d.active_users),
+        downloads: Number(d.downloads),
+        requests: Number(d.requests),
+      })),
+      topDownloads: (top.data ?? []).map((t: any) => ({
+        title: t.title as string,
+        mediaType: (t.media_type as string) || "movie",
+        downloads: Number(t.downloads),
+        users: Number(t.users),
+      })),
+    };
+  });
+
+// ─── Dashboard: health cards ───
+export const getHealthStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.claims);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getSettings, normaliseChatRef } = await import("@/lib/telegram/settings.server");
+    const { resolveGateTarget } = await import("@/lib/telegram/membership");
+    const { tg } = await import("@/lib/telegram/telegram-file.server");
+    const s = await getSettings();
+
+    type Health = { ok: boolean; level: "ok" | "warn" | "error" | "off"; detail: string };
+    const { data: botRows } = await supabaseAdmin
+      .from("bot_tokens").select("id,name,token,bot_username,enabled,is_active").order("id");
+    const bots = (botRows ?? []) as any[];
+    const botChecks = await Promise.all(bots.map(async (b) => {
+      if (!b.enabled) return { id: b.id, name: b.name, username: b.bot_username, active: b.is_active, level: "off" as const, ok: false, detail: "Disabled" };
+      const [me, hook] = await Promise.all([tg(b.token, "getMe", {}), tg(b.token, "getWebhookInfo", {})]);
+      if (!me.ok) return { id: b.id, name: b.name, username: b.bot_username, active: b.is_active, level: "error" as const, ok: false, detail: me.description || "Token kaam nahi kar raha" };
+      const h: any = hook.result ?? {};
+      const pending = Number(h.pending_update_count || 0);
+      const lastErrAge = h.last_error_date ? Date.now() / 1000 - Number(h.last_error_date) : Infinity;
+      let level: "ok" | "warn" | "error" = "ok";
+      let detail = "Online";
+      if (!h.url) { level = "error"; detail = "Webhook set nahi hai — bot messages nahi le raha"; }
+      else if (lastErrAge < 15 * 60) { level = "warn"; detail = `Webhook error: ${h.last_error_message || "unknown"}`; }
+      else if (pending > 50) { level = "warn"; detail = `${pending} updates pending`; }
+      return { id: b.id, name: b.name, username: me.result?.username ?? b.bot_username, active: b.is_active, level, ok: level === "ok", detail };
+    }));
+
+    const active = bots.find((b) => b.is_active && b.enabled) ?? bots.find((b) => b.enabled);
+    const token: string | undefined = active?.token || process.env.BOT_TOKEN;
+    let botUserId: number | null = null;
+    if (token) {
+      const me = await tg(token, "getMe", {});
+      botUserId = me.ok ? Number(me.result?.id) : null;
+    }
+
+    const checkAdminIn = async (target: string | number | null, label: string): Promise<Health> => {
+      if (!token || !botUserId) return { ok: false, level: "error", detail: "Active bot nahi mila" };
+      if (target === null) return { ok: false, level: "error", detail: `${label}: private link hai, Settings mein chat ID daalo` };
+      const [chat, member] = await Promise.all([
+        tg(token, "getChat", { chat_id: target }),
+        tg(token, "getChatMember", { chat_id: target, user_id: botUserId }),
+      ]);
+      if (!chat.ok) return { ok: false, level: "error", detail: chat.description || "Chat nahi mila" };
+      const status = member.ok ? member.result?.status : null;
+      const isAdmin = status === "administrator" || status === "creator";
+      const name = chat.result?.title || String(target);
+      return isAdmin
+        ? { ok: true, level: "ok", detail: `${name} — bot admin hai` }
+        : { ok: false, level: "error", detail: `${name} — bot admin nahi (${status || member.description || "?"})` };
+    };
+    const group = async (id: number | null, link: string | null, label: string): Promise<Health> => {
+      const { target, required } = resolveGateTarget(id, normaliseChatRef(link || ""));
+      if (!required) return { ok: false, level: "off", detail: "Set nahi hai" };
+      return checkAdminIn(target, label);
+    };
+    const [main, backup, storage] = await Promise.all([
+      group(s.main_group_id, s.main_group_link, "Main"),
+      group(s.backup_group_id, s.backup_group_link, "Backup"),
+      s.storage_channel_id ? checkAdminIn(s.storage_channel_id, "Storage") : Promise.resolve<Health>({ ok: false, level: "error", detail: "Storage channel set nahi hai" }),
+    ]);
+
+    // Broadcast: running, stuck (no progress for 10 min) or idle.
+    let broadcast: Health & { progress?: { processed: number; total: number } } = { ok: true, level: "ok", detail: "Koi broadcast nahi chal raha" };
+    try {
+      const { data: job } = await (supabaseAdmin as any)
+        .from("broadcast_jobs").select("id,status,processed,total,updated_at,last_error")
+        .eq("status", "running").order("id").limit(1).maybeSingle();
+      if (job) {
+        const idleMin = (Date.now() - new Date(job.updated_at).getTime()) / 60000;
+        const progress = { processed: Number(job.processed), total: Number(job.total) };
+        broadcast = idleMin > 10
+          ? { ok: false, level: "error", detail: `Broadcast #${job.id} ruka hua hai (${Math.round(idleMin)} min se koi progress nahi)`, progress }
+          : { ok: true, level: "ok", detail: `Broadcast #${job.id} chal raha hai`, progress };
+      }
+    } catch { /* broadcast_jobs not migrated */ }
+
+    return { bots: botChecks, main, backup, storage, broadcast, checkedAt: new Date().toISOString() };
+  });

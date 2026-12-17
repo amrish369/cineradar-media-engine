@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getDashboardStats, listActivity } from "@/lib/admin/admin.functions";
+import { getDashboardStats, getDashboardInsights, getHealthStatus, listActivity } from "@/lib/admin/admin.functions";
+import { useState } from "react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Film, Tv, Users, UserCheck, UserX, Inbox, Bot, Archive, Settings } from "lucide-react";
+import { Film, Tv, Users, UserCheck, UserX, Inbox, Bot, Archive, Settings, UserPlus, Download, RefreshCw } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   head: () => ({
@@ -37,6 +39,8 @@ function Dashboard() {
   const activity = useServerFn(listActivity);
   const { data: s } = useQuery({ queryKey: ["admin", "stats"], queryFn: () => stats(), refetchInterval: 30000 });
   const { data: a } = useQuery({ queryKey: ["admin", "activity"], queryFn: () => activity() });
+  const insights = useServerFn(getDashboardInsights);
+  const { data: ins } = useQuery({ queryKey: ["admin", "insights"], queryFn: () => insights(), refetchInterval: 60000 });
 
   return (
     <div className="space-y-6">
@@ -49,6 +53,24 @@ function Dashboard() {
           <Link to="/admin/settings"><Settings /> Bot admins</Link>
         </Button>
       </div>
+      {ins && !ins.ready && (
+        <Card className="p-4 text-sm border-amber-500/40 bg-amber-500/5">
+          Graph, downloads aur search report ke liye migration <code>20261218010000_dashboard_insights.sql</code> Supabase SQL editor mein run karein.
+          Data us din se jama hona shuru hoga.
+        </Card>
+      )}
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Stat icon={UserPlus} label="Aaj ke naye users" value={ins?.today.newUsers ?? "—"} />
+        <Stat icon={Download} label="Aaj ke downloads" value={ins?.today.downloads ?? "—"} />
+        <Stat icon={UserCheck} label="Aaj active users" value={ins?.today.activeUsers ?? "—"} />
+        <Link to="/admin/requests"><Stat icon={Inbox} label="Aaj ki requests" value={ins?.today.requests ?? "—"} /></Link>
+      </div>
+
+      <HealthCards />
+
+      <DailyChart rows={ins?.daily ?? []} />
+
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Link to="/admin/movies"><Stat icon={Film} label="Movies" value={s?.totalMovies ?? "—"} /></Link>
         <Link to="/admin/series"><Stat icon={Tv} label="Web series files" value={s?.seriesFiles ?? "—"} /></Link>
@@ -59,6 +81,8 @@ function Dashboard() {
         <Stat icon={Inbox} label="Pending requests" value={s?.pendingRequests ?? "—"} />
         <Stat icon={Bot} label="Bots configured" value={s?.totalBots ?? "—"} />
       </div>
+
+      <TopDownloads rows={ins?.topDownloads ?? []} />
 
       <Card className="p-4">
         <h2 className="font-semibold mb-3">Recent broadcasts</h2>
@@ -86,5 +110,130 @@ function Dashboard() {
         </div>
       </Card>
     </div>
+  );
+}
+
+const SERIES = [
+  { key: "newUsers", label: "Naye users", color: "hsl(217 91% 60%)" },
+  { key: "activeUsers", label: "Active users", color: "hsl(142 71% 45%)" },
+  { key: "downloads", label: "Downloads", color: "hsl(25 95% 53%)" },
+  { key: "requests", label: "Requests", color: "hsl(280 65% 60%)" },
+] as const;
+type SeriesKey = (typeof SERIES)[number]["key"];
+type DailyRow = { day: string } & Record<SeriesKey, number>;
+
+function DailyChart({ rows }: { rows: DailyRow[] }) {
+  const [on, setOn] = useState<Record<SeriesKey, boolean>>({ newUsers: true, activeUsers: true, downloads: true, requests: true });
+  const data = rows.map((r) => ({ ...r, label: new Date(`${r.day}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) }));
+  const totals = SERIES.map((s) => ({ ...s, total: rows.reduce((n, r) => n + (r[s.key] || 0), 0) }));
+  return (
+    <Card className="p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-3">
+        <h2 className="font-semibold">Pichhle 30 din</h2>
+        <div className="flex flex-wrap gap-2">
+          {totals.map((s) => (
+            <button key={s.key} type="button" onClick={() => setOn({ ...on, [s.key]: !on[s.key] })}
+              className={`text-xs rounded-full border px-2.5 py-1 flex items-center gap-1.5 ${on[s.key] ? "" : "opacity-40"}`}>
+              <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+              {s.label} <span className="font-semibold">{s.total.toLocaleString()}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">Abhi graph ke liye data nahi hai.</div>
+      ) : (
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+              <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={20} />
+              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+              {SERIES.filter((s) => on[s.key]).map((s) => (
+                <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} dot={false} />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function TopDownloads({ rows }: { rows: { title: string; mediaType: string; downloads: number; users: number }[] }) {
+  const max = Math.max(1, ...rows.map((r) => r.downloads));
+  return (
+    <Card className="p-4">
+      <h2 className="font-semibold mb-3">Top 10 downloads <span className="text-xs font-normal text-muted-foreground">· 30 din</span></h2>
+      {rows.length === 0 && <div className="text-sm text-muted-foreground">Abhi koi download record nahi hua.</div>}
+      <div className="space-y-2">
+        {rows.map((r, i) => (
+          <div key={`${r.title}-${i}`} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <div className="truncate">
+                <span className="text-muted-foreground mr-2">{i + 1}.</span>
+                {r.mediaType === "series" ? <Tv className="inline h-3.5 w-3.5 mr-1" /> : <Film className="inline h-3.5 w-3.5 mr-1" />}
+                {r.title}
+              </div>
+              <div className="shrink-0 text-xs text-muted-foreground"><span className="font-semibold text-foreground">{r.downloads}</span> · {r.users} users</div>
+            </div>
+            <div className="h-1.5 mt-1 rounded bg-muted overflow-hidden">
+              <div className="h-full bg-primary/70" style={{ width: `${(r.downloads / max) * 100}%` }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+type Level = "ok" | "warn" | "error" | "off";
+const DOT: Record<Level, string> = { ok: "bg-green-500", warn: "bg-amber-500", error: "bg-red-500", off: "bg-muted-foreground/40" };
+
+function HealthItem({ title, level, detail }: { title: string; level: Level; detail: string }) {
+  return (
+    <div className="flex items-start gap-2 rounded-md border p-3">
+      <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${DOT[level]}`} />
+      <div className="min-w-0">
+        <div className="text-sm font-medium">{title}</div>
+        <div className="text-xs text-muted-foreground break-words">{detail}</div>
+      </div>
+    </div>
+  );
+}
+
+function HealthCards() {
+  const health = useServerFn(getHealthStatus);
+  const { data: h, isFetching, refetch, error } = useQuery({
+    queryKey: ["admin", "health"], queryFn: () => health(), refetchInterval: 120000,
+  });
+  return (
+    <Card className="p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="font-semibold">Health</h2>
+        <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw className={isFetching ? "animate-spin" : ""} /> Check
+        </Button>
+      </div>
+      {error && <div className="text-sm text-destructive">{(error as Error).message}</div>}
+      {!h && !error && <div className="text-sm text-muted-foreground">Check kar raha hai…</div>}
+      {h && (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {h.bots.length === 0 && <HealthItem title="Bots" level="error" detail="Koi bot configured nahi" />}
+          {h.bots.map((b) => (
+            <HealthItem key={b.id} title={`🤖 ${b.username ? `@${b.username}` : b.name}${b.active ? " · active" : ""}`} level={b.level} detail={b.detail} />
+          ))}
+          <HealthItem title="📢 Main group" level={h.main.level} detail={h.main.detail} />
+          <HealthItem title="🗂️ Backup group" level={h.backup.level} detail={h.backup.detail} />
+          <HealthItem title="💾 Storage channel" level={h.storage.level} detail={h.storage.detail} />
+          <HealthItem
+            title="📣 Broadcast"
+            level={h.broadcast.level}
+            detail={h.broadcast.detail + (h.broadcast.progress ? ` · ${h.broadcast.progress.processed}/${h.broadcast.progress.total}` : "")}
+          />
+        </div>
+      )}
+    </Card>
   );
 }
