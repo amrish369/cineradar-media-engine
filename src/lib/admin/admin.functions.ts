@@ -1643,5 +1643,27 @@ export const getDbUsage = createServerFn({ method: "GET" })
     const tables = ((data.tables ?? []) as { name: string; bytes: number; rows: number }[]).map((t) => ({
       name: String(t.name), bytes: Number(t.bytes), rows: Number(t.rows),
     }));
-    return { available: true as const, limit_mb: limitMb, ...dbUsageSummary(Number(data.database_bytes), limitMb), tables };
+    const { parseCleanupJobs } = await import("./cleanup");
+    const { data: jobsRaw } = await (supabaseAdmin as any).rpc("cleanup_status");
+    const cleanup_jobs = parseCleanupJobs(jobsRaw);
+    return { available: true as const, limit_mb: limitMb, ...dbUsageSummary(Number(data.database_bytes), limitMb), tables, cleanup_jobs };
+  });
+
+/** Dashboard "Clean up now": runs every database cleanup job once. */
+export const runDbCleanup = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const email = await assertAdmin(context.claims);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { cleanupSummary } = await import("./cleanup");
+    const { data, error } = await (supabaseAdmin as any).rpc("run_db_cleanup");
+    if (error) {
+      throw new Error(/run_db_cleanup|function|schema cache/i.test(error.message)
+        ? "Migration 20261218050000_auto_cleanup.sql abhi run nahi hua"
+        : error.message);
+    }
+    const summary = cleanupSummary(data?.removed);
+    const { logActivity } = await import("./admin.server");
+    await logActivity(email, "db.cleanup", { removed: summary.total, tables: summary.tables });
+    return summary;
   });
