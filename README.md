@@ -288,6 +288,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
 
 # App
 HOOK_SECRET=<long-random-string>
+DB_STORAGE_LIMIT_MB=500        # optional: database plan limit shown on the dashboard (Supabase Free = 500)
 PUBLIC_APP_URL=https://<your-worker-domain>   # HTTPS origin only, no path
 BROADCAST_BATCH_SIZE=35                       # optional, 1–900
 ```
@@ -376,6 +377,14 @@ Every hook accepts `GET` or `POST`. Each one needs `HOOK_SECRET`, sent as an `X-
 | `/api/public/hooks/cleanup-payloads` | Remove expired `payload_store` rows |
 
 Call them from `pg_cron` + `pg_net`, Cloudflare Cron Triggers or any external scheduler. Apart from the delete-queue job noted above, the migrations don't schedule these hooks.
+
+Broadcasts also move forward on every bot update (a small batch after each webhook reply) and while the dashboard Broadcast page is open. To keep them sending when the bot is quiet, run migration `20261218030000_db_usage_broadcast_cron.sql`, then once:
+
+```sql
+SELECT public.schedule_broadcast_hook('https://<your-app-domain>', '<HOOK_SECRET>');
+```
+
+That calls `run-broadcast` every 20 seconds. The same migration adds `db_usage()`, which the dashboard uses for its Database storage card.
 
 ---
 

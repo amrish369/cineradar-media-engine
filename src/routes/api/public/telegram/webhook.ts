@@ -31,7 +31,11 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         await bot.init();
         const handler = webhookCallback(bot, "std/http");
         try {
-          return await handler(request);
+          const res = await handler(request);
+          // The user's reply is already sent; use the rest of this request to push a running broadcast on.
+          const { piggybackBroadcast } = await import("@/lib/telegram/broadcast.server");
+          await piggybackBroadcast();
+          return res;
         } catch (e) {
           console.error("[telegram webhook]", (e as Error).message);
           return new Response("ok", { status: 200 });
