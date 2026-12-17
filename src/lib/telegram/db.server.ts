@@ -188,9 +188,17 @@ export async function trackUser(
   }
   const { data: existing } = await supabaseAdmin
     .from("tg_users")
-    .select("telegram_id, message_count")
+    .select("telegram_id, message_count, last_seen")
     .eq("telegram_id", userId)
     .maybeSingle();
+
+  // Active-users graph: one row per user per IST day (only written on the first update of the day).
+  const { istDay } = await import("./insights");
+  const lastSeen = (existing as { last_seen?: string } | null)?.last_seen;
+  if (!lastSeen || istDay(new Date(lastSeen)) !== istDay()) {
+    const { markActiveToday } = await import("./insights.server");
+    await markActiveToday(userId);
+  }
 
   if (existing) {
     await supabaseAdmin
