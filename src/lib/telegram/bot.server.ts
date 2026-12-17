@@ -43,7 +43,6 @@ import {
   type MovieGroup,
   flattenMovieFiles,
   movieFileButtonStyle,
-  movieFileButtonText,
   movieFileDetail,
 } from "./movie-catalog";
 import { detectUploadQuality, detectionLabel, type QualityDetection } from "./quality-detect";
@@ -356,12 +355,11 @@ function movieRowLabel(m: MovieRow): string {
 
 /** Files shown per results page. Telegram allows ~100 buttons; 30 keeps the list readable. */
 const FILES_PER_PAGE = 30;
-const FILE_BUTTONS_PER_ROW = 3;
 
 /**
- * One-tap results: the message lists every file of every matching movie with full detail
- * (number · size · language · quality, under the movie name), and short coloured buttons
- * "#n · quality" below open that file directly — no quality → language steps.
+ * One-tap results: the message shows each matching movie's name + year, and below it every
+ * file is one full-width coloured button "size · quality · language" that opens the file
+ * directly — no quality → language steps.
  * Missing standard qualities stay requestable through one "Quality request" button per movie.
  */
 function buildResultsMessage(
@@ -379,28 +377,27 @@ function buildResultsMessage(
   if (pages > 1) text += ` · _Page ${p}/${pages}_`;
   const kb = new InlineKeyboard();
   kb.url("📷 Instagram", INSTAGRAM_URL).row();
+  const onPageGroups = [...new Set(slice.map((i) => i.group))];
+  for (const gi of onPageGroups.slice(0, 8)) {
+    const g = groups[gi];
+    const n = slice.filter((i) => i.group === gi).length;
+    text += `\n\n🎬 *${escapeMarkdown(g.title)}${g.year ? ` (${g.year})` : ""}*`;
+    if (onPageGroups.length > 1) text += ` — ${n} file${n === 1 ? "" : "s"}`;
+  }
+  if (onPageGroups.length > 8) text += `\n…aur ${onPageGroups.length - 8} movies`;
+  // Several movies (e.g. Baaghi, Baaghi 2, Baaghi 3): a name label above each movie's file buttons.
   let lastGroup = -1;
-  let inRow = 0;
-  slice.forEach(({ group, row }, i) => {
-    const n = first + i + 1;
-    if (group !== lastGroup) {
+  for (const { group, row } of slice) {
+    if (onPageGroups.length > 1 && group !== lastGroup) {
       const g = groups[group];
-      text += `\n\n🎬 *${escapeMarkdown(g.title)}${g.year ? ` (${g.year})` : ""}*`;
-      if (inRow) kb.row();
-      inRow = 0;
-      lastGroup = group;
+      kb.text(`🎬 ${g.title}${g.year ? ` (${g.year})` : ""}`.slice(0, 64), "noop").row();
     }
-    text += `\n*${n}.* ${escapeMarkdown(movieFileDetail(row))}`;
-    kb.text(movieFileButtonText(n, row), `send_${row.id}`).style(movieFileButtonStyle(row));
-    if (++inRow === FILE_BUTTONS_PER_ROW) {
-      kb.row();
-      inRow = 0;
-    }
-  });
-  if (inRow) kb.row();
-  text += `\n\n⬇️ *Neeche number wale button par tap karein — file seedha mil jayegi.*`;
+    lastGroup = group;
+    kb.text(movieFileDetail(row), `send_${row.id}`).style(movieFileButtonStyle(row)).row();
+  }
+  text += `\n\n⬇️ *Neeche file par tap karein — seedha mil jayegi.*`;
   // Missing 480p/720p/1080p/4K → request screen (existing mg| view), only for real movies.
-  const onPage = [...new Set(slice.map((i) => i.group))];
+  const onPage = onPageGroups;
   const requestable = onPage.filter(
     (gi) => !groups[gi].key.startsWith("row:") && movieQualityChoices(groups[gi].files).some((o) => o.count === 0),
   );
