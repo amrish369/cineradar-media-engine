@@ -429,24 +429,17 @@ function shortSize(bytes: number | null | undefined): string | null {
   return `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
 
-/** Size · language · quality for one file ("📁 2.50GB · Hindi · 1080p"); unknown parts are left out. */
+/** Button text for one file: size · quality · language ("📁 2.50GB · 1080p · Hindi"); unknown parts are left out. */
 export function movieFileDetail(row: MovieCatalogRow): string {
   const bits: string[] = [];
   const size = shortSize(row.file_size);
   if (size) bits.push(size);
-  const langs = movieLanguages(row).filter((l) => l !== "Unknown");
-  if (langs.length) bits.push(langs.join("+"));
   const q = qualityBucket(row);
   if (q !== "Other") bits.push(q);
   else if (row.quality?.trim()) bits.push(row.quality.trim().slice(0, 10));
-  return `📁 ${bits.length ? bits.join(" · ") : "File"}`;
-}
-
-/** Short button under the detail list: "#3 · 1080p" (number matches the list above). */
-export function movieFileButtonText(n: number, row: MovieCatalogRow): string {
-  const q = qualityBucket(row);
-  const tag = q !== "Other" ? q : row.quality?.trim().slice(0, 8) || "File";
-  return `#${n} · ${tag}`;
+  const langs = movieLanguages(row).filter((l) => l !== "Unknown");
+  if (langs.length) bits.push(langs.join("+"));
+  return `📁 ${bits.length ? bits.join(" · ") : "File"}`.slice(0, 64);
 }
 
 /** Button colour: 1080p and up green, everything else blue. */

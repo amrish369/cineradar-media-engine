@@ -18,7 +18,6 @@ import {
   qualityRequestTitle,
   flattenMovieFiles,
   movieFileButtonStyle,
-  movieFileButtonText,
   movieFileDetail,
 } from "./movie-catalog";
 
@@ -144,7 +143,7 @@ describe("bot wiring", () => {
     expect(src).toContain("const groups = groupMovieFiles(ranked);");
     expect(src).toContain("const items = flattenMovieFiles(groups);");
     expect(src).toContain(
-      "kb.text(movieFileButtonText(n, row), `send_${row.id}`).style(movieFileButtonStyle(row));",
+      "kb.text(movieFileDetail(row), `send_${row.id}`).style(movieFileButtonStyle(row)).row();",
     );
     expect(src).toContain("`mg|${key}|${gi}`");
     expect(src).toContain('data.startsWith("mrq|")');
@@ -274,19 +273,17 @@ describe("one-tap movie results", () => {
   it("detail line shows size · language · quality", () => {
     const groups = groupMovieFiles(rows);
     const g = groups.find((x) => x.title === "Baaghi 2")!;
-    expect(movieFileDetail(g.files[1])).toBe("📁 2.50GB · Hindi · 1080p");
-    expect(movieFileDetail(g.files[0])).toBe("📁 450MB · Hindi · 480p");
+    expect(movieFileDetail(g.files[1])).toBe("📁 2.50GB · 1080p · Hindi");
+    expect(movieFileDetail(g.files[0])).toBe("📁 450MB · 480p · Hindi");
     const g3 = groups.find((x) => x.title === "Baaghi 3")!;
-    expect(movieFileDetail(g3.files[0])).toBe("📁 8.00GB · Hindi+English · 4K");
+    expect(movieFileDetail(g3.files[0])).toBe("📁 8.00GB · 4K · Hindi+English");
   });
 
   it("leaves out unknown size, language and quality", () => {
     expect(movieFileDetail(rows[4])).toBe("📁 File");
   });
 
-  it("buttons are short, numbered and coloured by quality", () => {
-    expect(movieFileButtonText(3, rows[0])).toBe("#3 · 1080p");
-    expect(movieFileButtonText(5, rows[4])).toBe("#5 · File");
+  it("buttons are coloured by quality", () => {
     expect(movieFileButtonStyle(rows[0])).toBe("success");
     expect(movieFileButtonStyle(rows[3])).toBe("success");
     expect(movieFileButtonStyle(rows[1])).toBe("primary");
