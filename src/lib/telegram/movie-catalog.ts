@@ -397,3 +397,60 @@ export function fileMatchesRequestedQuality(
   const { quality } = parseQualityRequest(reqTitle);
   return quality === null || qualityBucket(row) === quality;
 }
+
+// ─── One-tap results (every file of every movie as a direct button) ───
+
+/** One file button on the search results page, in the order the user sees it. */
+export interface MovieFileListItem<T extends MovieCatalogRow> {
+  group: number;
+  row: T;
+}
+
+/**
+ * Flatten search groups into one file list: franchise parts in part order (Baaghi → 2 → 3),
+ * other movies in search order, and inside each movie the files sorted by quality,
+ * language and size. Used to show every file at once instead of quality → language steps.
+ */
+export function flattenMovieFiles<T extends MovieCatalogRow>(
+  groups: MovieGroup<T>[],
+): MovieFileListItem<T>[] {
+  const out: MovieFileListItem<T>[] = [];
+  for (const entry of buildMovieEntries(groups)) {
+    const order = entry.kind === "movie" ? [entry.group] : entry.groups;
+    for (const gi of order) for (const row of groups[gi].files) out.push({ group: gi, row });
+  }
+  return out;
+}
+
+function shortSize(bytes: number | null | undefined): string | null {
+  if (!bytes || bytes <= 0) return null;
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)}GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)}MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}
+
+/**
+ * File button text: size · language · quality · name (year).
+ * "📁 1.45GB · Hindi · 1080p · Baaghi 2 (2018)". Unknown language/quality are left out;
+ * only the name is shortened when the label gets long, so size/language/quality stay visible.
+ */
+export function movieFileButtonLabel(
+  row: MovieCatalogRow,
+  group: Pick<MovieGroup<MovieCatalogRow>, "title" | "year">,
+  max = 64,
+): string {
+  const bits: string[] = [];
+  const size = shortSize(row.file_size);
+  if (size) bits.push(size);
+  const langs = movieLanguages(row).filter((l) => l !== "Unknown");
+  if (langs.length) bits.push(langs.join("+"));
+  const q = qualityBucket(row);
+  if (q !== "Other") bits.push(q);
+  else if (row.quality?.trim()) bits.push(row.quality.trim().slice(0, 10));
+  const head = `📁 ${bits.join(" · ")}${bits.length ? " · " : ""}`;
+  const year = group.year ? ` (${group.year})` : "";
+  const room = Math.max(8, max - head.length - year.length);
+  const name =
+    group.title.length > room ? `${group.title.slice(0, room - 1).trimEnd()}…` : group.title;
+  return `${head}${name}${year}`;
+}
