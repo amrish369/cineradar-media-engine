@@ -381,8 +381,11 @@ function buildResultsMessage(
   for (const gi of onPageGroups.slice(0, 8)) {
     const g = groups[gi];
     const n = slice.filter((i) => i.group === gi).length;
-    text += `\n\n🎬 *${escapeMarkdown(g.title)}${g.year ? ` (${g.year})` : ""}*`;
-    if (onPageGroups.length > 1) text += ` — ${n} file${n === 1 ? "" : "s"}`;
+    // Telegram has no font sizes: bold CAPITALS between lines make the name stand out.
+    // Legacy Markdown can't escape inside bold, so markup characters are dropped from the name.
+    const name = g.title.replace(/[_*`\[\]]/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+    text += `\n\n━━━━━━━━━━━━━━━\n🎬 *${name}${g.year ? ` (${g.year})` : ""}*\n━━━━━━━━━━━━━━━`;
+    if (onPageGroups.length > 1) text += `\n📁 ${n} file${n === 1 ? "" : "s"}`;
   }
   if (onPageGroups.length > 8) text += `\n…aur ${onPageGroups.length - 8} movies`;
   // Several movies (e.g. Baaghi, Baaghi 2, Baaghi 3): a name label above each movie's file buttons.
