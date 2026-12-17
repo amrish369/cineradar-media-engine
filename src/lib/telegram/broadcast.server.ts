@@ -5,8 +5,12 @@ import {
   batchSizeFromEnv,
   buildSendRequests,
   classifyTelegramResult,
+  isSubrequestLimit,
   finalOutcome,
+  isParseError,
   pickNextBot,
+  shouldPiggyback,
+  withoutParseMode,
   subscriberStatusFor,
   sumCounters,
   type Counters,
@@ -187,6 +191,7 @@ export async function createBroadcastJob(input: {
     throw new Error(`Could not create broadcast: ${botErr.message}`);
   }
   await refreshJob(job.id);
+  wakePiggyback();
   return (await loadJob(job.id))!;
 }
 
@@ -263,10 +268,12 @@ async function sendOne(
   token: string,
   chatId: number,
   job: { text: string; photo_url: string | null; parse_mode: string },
-): Promise<{ outcome: SendOutcome; retryAfter: number; error: string | null }> {
+  plain = false,
+): Promise<{ outcome: SendOutcome; retryAfter: number; error: string | null; parseError?: boolean }> {
   let outcome: SendOutcome = "failed";
   let error: string | null = null;
-  for (const req of buildSendRequests(chatId, job)) {
+  const reqs = buildSendRequests(chatId, job);
+  for (const req of plain ? withoutParseMode(reqs) : reqs) {
     for (let attempt = 0; attempt <= TRANSIENT_RETRIES; attempt++) {
       let j: TelegramResult | null = null;
       try {
@@ -288,6 +295,12 @@ async function sendOne(
       await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
     }
     if (outcome !== "success") break;
+  }
+  // Bad HTML (e.g. "<" or "&" typed on the dashboard) made Telegram refuse EVERY message before:
+  // send it once more as plain text instead of failing the whole broadcast.
+  if (!plain && outcome === "failed" && isParseError(error)) {
+    const r = await sendOne(token, chatId, job, true);
+    return { ...r, parseError: true };
   }
   return { outcome, retryAfter: 0, error };
 }
@@ -350,10 +363,17 @@ export async function processBroadcastBatch(
   let retryAfter = 0;
   let botBroken = false;
   const statusUpdates: Record<"blocked" | "deleted", number[]> = { blocked: [], deleted: [] };
+  let plain = false;
+  let stoppedEarly = false;
 
   for (const s of (subs ?? []) as { telegram_id: number | string }[]) {
     const chatId = Number(s.telegram_id);
-    const r = await sendOne(token, chatId, job);
+    const r = await sendOne(token, chatId, job, plain);
+    if (r.parseError) plain = true; // rest of this batch goes straight out as plain text
+    if (r.outcome === "transient" && isSubrequestLimit(r.error)) {
+      stoppedEarly = true;
+      break; // this Worker request ran out of subrequests: retry this user on the next call, don't count them failed
+    }
     if (r.outcome === "rate_limited") {
       retryAfter = r.retryAfter;
       rateLimited++;
@@ -381,7 +401,7 @@ export async function processBroadcastBatch(
         .in("telegram_id", statusUpdates[st]);
   }
 
-  const done = !retryAfter && !botBroken && (subs?.length ?? 0) < batchSize;
+  const done = !retryAfter && !botBroken && !stoppedEarly && (subs?.length ?? 0) < batchSize;
   const t = new Date();
   const patch: Record<string, unknown> = {
     ...counters,
@@ -483,6 +503,35 @@ export async function botSubscriberStats(): Promise<BotSubscriberStats[]> {
       return { bot_id: b.id, bot_username: b.bot_username || b.name, active, blocked, deleted };
     }),
   );
+}
+
+let lastPiggybackAt = 0;
+let noJobUntil = 0;
+
+/**
+ * Called after every Telegram webhook update: if a broadcast is running, send one small batch.
+ * Before this, a broadcast only moved while the dashboard page stayed open (no scheduler was set
+ * up), so a /broadcast from Telegram stopped after its first 10 users.
+ */
+export async function piggybackBroadcast(batchSize = 8): Promise<void> {
+  const now = Date.now();
+  if (!shouldPiggyback(now, lastPiggybackAt, noJobUntil)) return;
+  lastPiggybackAt = now;
+  try {
+    const job = await getRunningBroadcast();
+    if (!job) {
+      noJobUntil = now + 30_000; // nothing running: don't ask the DB again for 30s
+      return;
+    }
+    await processBroadcastBatch(job.id, batchSize);
+  } catch (e) {
+    console.error("[broadcast piggyback]", (e as Error).message);
+  }
+}
+
+/** A new broadcast was just created in this isolate: let piggyback pick it up at once. */
+export function wakePiggyback(): void {
+  noJobUntil = 0;
 }
 
 /** Hook entry: advance whichever broadcast is running. */

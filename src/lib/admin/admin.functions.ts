@@ -1614,10 +1614,34 @@ export const getHealthStatus = createServerFn({ method: "GET" })
         const idleMin = (Date.now() - new Date(job.updated_at).getTime()) / 60000;
         const progress = { processed: Number(job.processed), total: Number(job.total) };
         broadcast = idleMin > 10
-          ? { ok: false, level: "error", detail: `Broadcast #${job.id} ruka hua hai (${Math.round(idleMin)} min se koi progress nahi)`, progress }
+          ? { ok: false, level: "error", detail: `Broadcast #${job.id} ruka hua hai (${Math.round(idleMin)} min se koi progress nahi). Broadcast page kholo ya scheduler (schedule_broadcast_hook) on karo`, progress }
           : { ok: true, level: "ok", detail: `Broadcast #${job.id} chal raha hai`, progress };
       }
     } catch { /* broadcast_jobs not migrated */ }
 
     return { bots: botChecks, main, backup, storage, broadcast, checkedAt: new Date().toISOString() };
+  });
+
+// ─── Dashboard: database storage ───
+export const getDbUsage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.claims);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { dbUsageSummary, dbLimitMbFromEnv } = await import("@/lib/telegram/broadcast");
+    const limitMb = dbLimitMbFromEnv(process.env.DB_STORAGE_LIMIT_MB);
+    const { data, error } = await (supabaseAdmin as any).rpc("db_usage");
+    if (error || !data) {
+      return {
+        available: false as const,
+        limit_mb: limitMb,
+        detail: /db_usage|function|schema cache/i.test(error?.message ?? "")
+          ? "Migration 20261218030000_db_usage_broadcast_cron.sql abhi run nahi hua"
+          : error?.message ?? "Database size nahi mila",
+      };
+    }
+    const tables = ((data.tables ?? []) as { name: string; bytes: number; rows: number }[]).map((t) => ({
+      name: String(t.name), bytes: Number(t.bytes), rows: Number(t.rows),
+    }));
+    return { available: true as const, limit_mb: limitMb, ...dbUsageSummary(Number(data.database_bytes), limitMb), tables };
   });

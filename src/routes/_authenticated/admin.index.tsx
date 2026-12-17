@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getDashboardStats, getDashboardInsights, getHealthStatus, listActivity } from "@/lib/admin/admin.functions";
+import { getDashboardStats, getDashboardInsights, getHealthStatus, getDbUsage, listActivity } from "@/lib/admin/admin.functions";
+import { formatBytes } from "@/lib/telegram/broadcast";
+import { Progress } from "@/components/ui/progress";
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card } from "@/components/ui/card";
@@ -68,6 +70,7 @@ function Dashboard() {
       </div>
 
       <HealthCards />
+      <DbUsageCard />
 
       <DailyChart rows={ins?.daily ?? []} />
 
@@ -200,6 +203,58 @@ function HealthItem({ title, level, detail }: { title: string; level: Level; det
         <div className="text-xs text-muted-foreground break-words">{detail}</div>
       </div>
     </div>
+  );
+}
+
+function DbUsageCard() {
+  const get = useServerFn(getDbUsage);
+  const { data: d, isFetching, refetch, error } = useQuery({
+    queryKey: ["admin", "db-usage"], queryFn: () => get(), refetchInterval: 300000,
+  });
+  const [showTables, setShowTables] = useState(false);
+  const bar = d?.available ? (d.level === "error" ? "[&>div]:bg-red-500" : d.level === "warn" ? "[&>div]:bg-amber-500" : "[&>div]:bg-emerald-500") : "";
+  return (
+    <Card className="p-4">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="font-semibold">🗄️ Database storage</h2>
+        <Button variant="ghost" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw className={isFetching ? "animate-spin" : ""} /> Refresh
+        </Button>
+      </div>
+      {error && <div className="text-sm text-destructive">{(error as Error).message}</div>}
+      {!d && !error && <div className="text-sm text-muted-foreground">Check kar raha hai…</div>}
+      {d && !d.available && <div className="text-sm text-muted-foreground">{d.detail}</div>}
+      {d?.available && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div><div className="text-xs text-muted-foreground">Used</div><div className="text-lg font-semibold">{formatBytes(d.used_bytes)}</div></div>
+            <div><div className="text-xs text-muted-foreground">Baki</div><div className="text-lg font-semibold">{formatBytes(d.free_bytes)}</div></div>
+            <div><div className="text-xs text-muted-foreground">Limit</div><div className="text-lg font-semibold">{formatBytes(d.limit_bytes)}</div></div>
+          </div>
+          <Progress value={d.percent} className={bar} />
+          <div className="text-xs text-muted-foreground">
+            {d.percent}% use ho chuka{d.level !== "ok" ? " — jaldi cleanup ya plan upgrade karo" : ""}. Limit badalne ke liye env <code>DB_STORAGE_LIMIT_MB</code>.
+          </div>
+          {d.tables.length > 0 && (
+            <div>
+              <Button variant="link" size="sm" className="px-0" onClick={() => setShowTables((v) => !v)}>
+                {showTables ? "Tables chhupao" : "Sabse badi tables dikhao"}
+              </Button>
+              {showTables && (
+                <div className="mt-1 space-y-1 text-sm">
+                  {d.tables.map((t) => (
+                    <div key={t.name} className="flex justify-between gap-2 border-b py-1 last:border-0">
+                      <span className="truncate font-mono text-xs">{t.name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(t.bytes)} · ~{t.rows.toLocaleString()} rows</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }
 

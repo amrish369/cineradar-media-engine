@@ -101,3 +101,56 @@ export function batchSizeFromEnv(raw: string | undefined, fallback = 35): number
   const n = Number(raw);
   return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 900) : fallback;
 }
+
+/** Telegram rejected the message's HTML/Markdown (e.g. a bare "<" or "&" typed on the dashboard). */
+export function isParseError(description: string | null | undefined): boolean {
+  return /can't parse entities|can't find end of the entity|unsupported start tag|unclosed start tag/i.test(
+    description ?? "",
+  );
+}
+
+/** Same requests without formatting, so a formatting mistake never stops the whole broadcast. */
+export function withoutParseMode<T extends { method: string; body: Record<string, unknown> }>(reqs: T[]): T[] {
+  return reqs.map((r) => {
+    const { parse_mode: _drop, ...body } = r.body;
+    return { ...r, body };
+  });
+}
+
+/** Should this webhook request also push the running broadcast forward? (cheap in-memory throttle) */
+export function shouldPiggyback(now: number, lastTryAt: number, noJobUntil: number, minGapMs = 4000): boolean {
+  return now >= noJobUntil && now - lastTryAt >= minGapMs;
+}
+
+export type DbUsage = { used_bytes: number; limit_bytes: number; free_bytes: number; percent: number; level: "ok" | "warn" | "error" };
+
+/** Used / free database storage against the plan limit (Supabase Free = 500 MB). */
+export function dbUsageSummary(usedBytes: number, limitMb: number): DbUsage {
+  const limit_bytes = Math.max(1, Math.round(limitMb * 1024 * 1024));
+  const used = Math.max(0, Math.round(usedBytes));
+  const percent = Math.min(100, Math.round((used / limit_bytes) * 1000) / 10);
+  return {
+    used_bytes: used,
+    limit_bytes,
+    free_bytes: Math.max(0, limit_bytes - used),
+    percent,
+    level: percent >= 90 ? "error" : percent >= 75 ? "warn" : "ok",
+  };
+}
+
+export function dbLimitMbFromEnv(raw: string | undefined, fallback = 500): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+export function formatBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${n} B`;
+}
+
+/** Cloudflare refused more fetches in this request; the send never happened. */
+export function isSubrequestLimit(error: string | null | undefined): boolean {
+  return /too many subrequests/i.test(error ?? "");
+}
