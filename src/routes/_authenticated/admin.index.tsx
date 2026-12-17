@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getDashboardStats, getDashboardInsights, getHealthStatus, getDbUsage, listActivity } from "@/lib/admin/admin.functions";
+import { getDashboardStats, getDashboardInsights, getHealthStatus, getDbUsage, runDbCleanup, listActivity } from "@/lib/admin/admin.functions";
 import { formatBytes } from "@/lib/telegram/broadcast";
+import { cleanupJobOk } from "@/lib/admin/cleanup";
+import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -212,6 +214,15 @@ function DbUsageCard() {
     queryKey: ["admin", "db-usage"], queryFn: () => get(), refetchInterval: 300000,
   });
   const [showTables, setShowTables] = useState(false);
+  const clean = useServerFn(runDbCleanup);
+  const cleanup = useMutation({
+    mutationFn: () => clean(),
+    onSuccess: (r) => {
+      toast.success(r.total ? `${r.total.toLocaleString()} purani rows hatayi` : "Saaf hai, hatane layak kuch nahi mila");
+      refetch();
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const bar = d?.available ? (d.level === "error" ? "[&>div]:bg-red-500" : d.level === "warn" ? "[&>div]:bg-amber-500" : "[&>div]:bg-emerald-500") : "";
   return (
     <Card className="p-4">
@@ -235,6 +246,29 @@ function DbUsageCard() {
           <div className="text-xs text-muted-foreground">
             {d.percent}% use ho chuka{d.level !== "ok" ? " — jaldi cleanup ya plan upgrade karo" : ""}. Limit badalne ke liye env <code>DB_STORAGE_LIMIT_MB</code>.
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => cleanup.mutate()} disabled={cleanup.isPending}>
+              {cleanup.isPending ? "Saaf ho raha hai…" : "🧹 Clean up now"}
+            </Button>
+            {cleanup.data && cleanup.data.tables.length > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {cleanup.data.tables.map((t) => `${t.name}: ${t.rows.toLocaleString()}`).join(" · ")}
+              </span>
+            )}
+          </div>
+          {d.cleanup_jobs.length > 0 && (
+            <div className="space-y-1 text-xs">
+              <div className="text-muted-foreground">Auto cleanup (roz):</div>
+              {d.cleanup_jobs.map((j) => (
+                <div key={j.name} className="flex justify-between gap-2">
+                  <span className="truncate font-mono">{cleanupJobOk(j) ? "✅" : "⚠️"} {j.name}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {!j.active ? "paused" : j.last_run ? `${new Date(j.last_run).toLocaleString("en-IN")} · ${j.last_status ?? "?"}` : "abhi tak nahi chala"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {d.tables.length > 0 && (
             <div>
               <Button variant="link" size="sm" className="px-0" onClick={() => setShowTables((v) => !v)}>

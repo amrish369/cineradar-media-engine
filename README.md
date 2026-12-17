@@ -341,7 +341,8 @@ Main tables:
 Row Level Security is enabled with service-role-only policies. The Worker reads and writes the database with the service-role key on the server only.
 
 > **Notes before running migrations on a new project**
-> - `search_movie_candidates` (the indexed search RPC called from `db.server.ts`) is **not** defined in `supabase/migrations/`. Without it, search still works but falls back to loading the whole table.
+> - `search_movie_candidates` (the indexed search RPC called from `db.server.ts`) is in `20261218040000_search_movie_candidates.sql`. Run it, or search falls back to loading the whole table on every query.
+> - `20261218050000_auto_cleanup.sql` adds a daily `cleanup-extra-data-daily` job (finished broadcasts, expired delete-queue rows, old audit runs, restored backups, abandoned upload/join states) and the dashboard **Clean up now** button.
 > - The `run-delete-queue` `pg_cron` job in `20260606012512_*.sql` posts to a hard-coded app URL without the `HOOK_SECRET` header. Update that schedule for your own deployment.
 
 ---
@@ -473,7 +474,7 @@ Tests live next to the code in `src/lib/telegram/*.test.ts`. They cover search, 
 
 Ideas for future work, not yet built:
 
-- [ ] Add the `search_movie_candidates` RPC to `supabase/migrations/`
+- [x] Add the `search_movie_candidates` RPC to `supabase/migrations/`
 - [ ] Add a `test` script to `package.json`
 - [ ] Add schedules for all hooks to the repository
 - [ ] Add genuine screenshots to the README
