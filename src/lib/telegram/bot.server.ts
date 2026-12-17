@@ -41,6 +41,8 @@ import {
   qualityRequestTitle,
   type MovieEntry,
   type MovieGroup,
+  flattenMovieFiles,
+  movieFileButtonLabel,
 } from "./movie-catalog";
 import { detectUploadQuality, detectionLabel, type QualityDetection } from "./quality-detect";
 import { formatSeasonStatusLine, seriesStatusForRows } from "./series-status.server";
@@ -331,8 +333,6 @@ function movieBtnLabel(m: MovieRow): string {
   return `⬇️ ${parts.join(" ")}`.slice(0, 60);
 }
 
-const RESULTS_PER_PAGE = 5;
-
 function formatSize(bytes: number | null | undefined): string | null {
   if (!bytes || bytes <= 0) return null;
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
@@ -352,33 +352,45 @@ function movieRowLabel(m: MovieRow): string {
   return (prefix + label).slice(0, 64);
 }
 
+/** Files shown per results page. Telegram allows ~100 buttons; 30 keeps the list readable. */
+const FILES_PER_PAGE = 30;
+
+/**
+ * One-tap results: every file of every matching movie is a direct download button
+ * (size · language · quality · name (year)), so users don't step through quality → language.
+ * Missing standard qualities stay requestable through one "Quality request" button per movie.
+ */
 function buildResultsMessage(
   query: string,
   key: string,
   groups: MovieGroup<MovieRow>[],
   page: number,
 ): { text: string; keyboard: InlineKeyboard; pages: number } {
-  const entries = buildMovieEntries(groups);
-  const total = entries.length;
-  const pages = Math.max(1, Math.ceil(total / RESULTS_PER_PAGE));
+  const items = flattenMovieFiles(groups);
+  const pages = Math.max(1, Math.ceil(items.length / FILES_PER_PAGE));
   const p = Math.min(Math.max(1, page), pages);
-  const start = (p - 1) * RESULTS_PER_PAGE;
-  const slice = entries.slice(start, start + RESULTS_PER_PAGE);
-  let text = `👋 *Hey,*\n\n📽️ *I found some results for your query* 👉 *${escapeMarkdown(query)}*`;
-  text += slice.some((e) => e.kind === "franchise")
-    ? `\n\n🎞️ Collection chunein → part → quality → language.`
-    : `\n\n🎬 Movie chunein → phir quality aur language.`;
-  if (pages > 1) text += `\n\n_Page ${p}/${pages}_`;
+  const slice = items.slice((p - 1) * FILES_PER_PAGE, p * FILES_PER_PAGE);
+  const onPage = [...new Set(slice.map((i) => i.group))];
+  let text = `👋 *Hey,*\n\n📽️ *Results for* 👉 *${escapeMarkdown(query)}*\n📦 ${items.length} file(s)`;
+  for (const gi of onPage.slice(0, 8)) {
+    const g = groups[gi];
+    const n = g.files.length;
+    text += `\n🎬 ${escapeMarkdown(g.title)}${g.year ? ` (${g.year})` : ""} — ${n} file${n === 1 ? "" : "s"}`;
+  }
+  if (onPage.length > 8) text += `\n…aur ${onPage.length - 8} movies`;
+  text += `\n\n⬇️ *File par tap karein — seedha mil jayegi.*`;
+  if (pages > 1) text += `\n_Page ${p}/${pages}_`;
   const kb = new InlineKeyboard();
   kb.url("📷 Instagram", INSTAGRAM_URL).row();
-  for (const entry of slice) {
-    if (entry.kind === "franchise") {
-      const files = entry.groups.reduce((n, gi) => n + groups[gi].files.length, 0);
-      const label = `🎞️ ${entry.title} Collection · ${entry.groups.length} movies · ${files} files`;
-      kb.text(label.slice(0, 64), `mf|${key}|${entry.groups[0]}`).row();
-      continue;
-    }
-    kb.text(movieGroupButtonLabel(groups[entry.group]), `mg|${key}|${entry.group}`).row();
+  for (const { group, row } of slice) kb.text(movieFileButtonLabel(row, groups[group]), `send_${row.id}`).row();
+  // Missing 480p/720p/1080p/4K → request screen (existing mg| view), only for real movies.
+  const requestable = onPage.filter(
+    (gi) => !groups[gi].key.startsWith("row:") && movieQualityChoices(groups[gi].files).some((o) => o.count === 0),
+  );
+  for (const gi of requestable.slice(0, 3)) {
+    const g = groups[gi];
+    const label = requestable.length === 1 ? "📩 Dusri quality request karein" : `📩 Quality request · ${g.title}`;
+    kb.text(label.slice(0, 64), `mg|${key}|${gi}`).row();
   }
   return { text, keyboard: kb, pages };
 }
@@ -387,7 +399,8 @@ function buildResultsMessage(
 function entryForGroup(groups: MovieGroup<MovieRow>[], index: number): { entry: MovieEntry | null; page: number } {
   const entries = buildMovieEntries(groups);
   const at = entries.findIndex((e) => (e.kind === "movie" ? e.group === index : e.groups.includes(index)));
-  return { entry: at >= 0 ? entries[at] : null, page: Math.floor(Math.max(0, at) / RESULTS_PER_PAGE) + 1 };
+  const fileAt = flattenMovieFiles(groups).findIndex((i) => i.group === index);
+  return { entry: at >= 0 ? entries[at] : null, page: Math.floor(Math.max(0, fileAt) / FILES_PER_PAGE) + 1 };
 }
 
 /** Franchise → its parts (Baaghi, Baaghi 2, Baaghi 3), each opening the quality list. */
@@ -437,8 +450,8 @@ async function renderMovieGroupView(
 ): Promise<MovieRow | null> {
   const group = groups[index];
   const name = `${group.title}${group.year ? ` (${group.year})` : ""}`;
-  const { entry, page } = entryForGroup(groups, index);
-  const backToResults = entry?.kind === "franchise" ? `mf|${key}|${entry.groups[0]}` : `pg|${key}|${page}`;
+  const { page } = entryForGroup(groups, index);
+  const backToResults = `pg|${key}|${page}`;
   const choices = movieQualityChoices(group.files);
   const kb = new InlineKeyboard();
   let text = `🎬 *${escapeMarkdown(name)}*\n📦 ${group.files.length} file(s)`;

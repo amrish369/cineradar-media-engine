@@ -16,6 +16,8 @@ import {
   movieQualityChoices,
   parseQualityRequest,
   qualityRequestTitle,
+  flattenMovieFiles,
+  movieFileButtonLabel,
 } from "./movie-catalog";
 
 let id = 0;
@@ -136,10 +138,11 @@ describe("movie grouping", () => {
 
 describe("bot wiring", () => {
   const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
-  it("search results show one button per movie and route mg/mq/ml callbacks", () => {
+  it("search results show every file as a direct button; quality requests still route via mg/mrq", () => {
     expect(src).toContain("const groups = groupMovieFiles(ranked);");
-    expect(src).toContain("`mg|${key}|${entry.group}`");
-    expect(src).toContain("`mf|${key}|${entry.groups[0]}`");
+    expect(src).toContain("const items = flattenMovieFiles(groups);");
+    expect(src).toContain("kb.text(movieFileButtonLabel(row, groups[group]), `send_${row.id}`)");
+    expect(src).toContain("`mg|${key}|${gi}`");
     expect(src).toContain('data.startsWith("mrq|")');
     expect(src).toContain(
       'data.startsWith("mg|") || data.startsWith("mq|") || data.startsWith("ml|")',
@@ -224,5 +227,70 @@ describe("quality requests", () => {
     const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
     expect(src.match(/fileMatchesRequestedQuality\(/g)?.length).toBeGreaterThanOrEqual(3);
     expect(src).toContain("findPendingRequest(uid, title)");
+  });
+});
+
+describe("one-tap movie results", () => {
+  const GB = 1024 ** 3;
+  const rows: MovieCatalogRow[] = [
+    {
+      id: 1,
+      title: "Baaghi 2",
+      year: 2018,
+      language: "Hindi",
+      quality: "1080p",
+      file_size: 2.5 * GB,
+    },
+    { id: 2, title: "Baaghi", year: 2016, language: "Hindi", quality: "720p", file_size: 1.2 * GB },
+    {
+      id: 3,
+      title: "Baaghi 2",
+      year: 2018,
+      language: "Hindi",
+      quality: "480p",
+      file_size: 450 * 1024 ** 2,
+    },
+    {
+      id: 4,
+      title: "Baaghi 3",
+      year: 2020,
+      language: "Hindi + English",
+      quality: "4K",
+      file_size: 8 * GB,
+    },
+    { id: 5, title: "Baaghi", year: 2016, language: null, quality: null, file_size: null },
+  ];
+
+  it("lists every file of every movie, franchise parts in order and files by quality", () => {
+    const items = flattenMovieFiles(groupMovieFiles(rows));
+    expect(items.map((i) => i.row.id)).toEqual([2, 5, 3, 1, 4]);
+    expect(items).toHaveLength(rows.length);
+  });
+
+  it("labels a file as size · language · quality · name (year)", () => {
+    const groups = groupMovieFiles(rows);
+    const g = groups.find((x) => x.title === "Baaghi 2")!;
+    expect(movieFileButtonLabel(g.files[1], g)).toBe("📁 2.50GB · Hindi · 1080p · Baaghi 2 (2018)");
+    expect(movieFileButtonLabel(g.files[0], g)).toBe("📁 450MB · Hindi · 480p · Baaghi 2 (2018)");
+    const g3 = groups.find((x) => x.title === "Baaghi 3")!;
+    expect(movieFileButtonLabel(g3.files[0], g3)).toBe(
+      "📁 8.00GB · Hindi+English · 4K · Baaghi 3 (2020)",
+    );
+  });
+
+  it("leaves out unknown size, language and quality", () => {
+    const groups = groupMovieFiles(rows);
+    const g = groups.find((x) => x.title === "Baaghi")!;
+    expect(movieFileButtonLabel(g.files.find((f) => f.id === 5)!, g)).toBe("📁 Baaghi (2016)");
+  });
+
+  it("shortens only the name so the details stay visible", () => {
+    const label = movieFileButtonLabel(
+      { id: 9, title: "x", year: 2023, language: "Hindi", quality: "1080p", file_size: 2 * GB },
+      { title: "A Very Long Movie Title That Keeps Going And Going Forever", year: 2023 },
+    );
+    expect(label.length).toBeLessThanOrEqual(64);
+    expect(label.startsWith("📁 2.00GB · Hindi · 1080p · A Very")).toBe(true);
+    expect(label.endsWith("… (2023)")).toBe(true);
   });
 });
