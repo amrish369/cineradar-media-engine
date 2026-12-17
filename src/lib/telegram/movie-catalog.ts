@@ -429,16 +429,8 @@ function shortSize(bytes: number | null | undefined): string | null {
   return `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
 
-/**
- * File button text: size · language · quality · name (year).
- * "📁 1.45GB · Hindi · 1080p · Baaghi 2 (2018)". Unknown language/quality are left out;
- * only the name is shortened when the label gets long, so size/language/quality stay visible.
- */
-export function movieFileButtonLabel(
-  row: MovieCatalogRow,
-  group: Pick<MovieGroup<MovieCatalogRow>, "title" | "year">,
-  max = 64,
-): string {
+/** Size · language · quality for one file ("📁 2.50GB · Hindi · 1080p"); unknown parts are left out. */
+export function movieFileDetail(row: MovieCatalogRow): string {
   const bits: string[] = [];
   const size = shortSize(row.file_size);
   if (size) bits.push(size);
@@ -447,10 +439,18 @@ export function movieFileButtonLabel(
   const q = qualityBucket(row);
   if (q !== "Other") bits.push(q);
   else if (row.quality?.trim()) bits.push(row.quality.trim().slice(0, 10));
-  const head = `📁 ${bits.join(" · ")}${bits.length ? " · " : ""}`;
-  const year = group.year ? ` (${group.year})` : "";
-  const room = Math.max(8, max - head.length - year.length);
-  const name =
-    group.title.length > room ? `${group.title.slice(0, room - 1).trimEnd()}…` : group.title;
-  return `${head}${name}${year}`;
+  return `📁 ${bits.length ? bits.join(" · ") : "File"}`;
+}
+
+/** Short button under the detail list: "#3 · 1080p" (number matches the list above). */
+export function movieFileButtonText(n: number, row: MovieCatalogRow): string {
+  const q = qualityBucket(row);
+  const tag = q !== "Other" ? q : row.quality?.trim().slice(0, 8) || "File";
+  return `#${n} · ${tag}`;
+}
+
+/** Button colour: 1080p and up green, everything else blue. */
+export function movieFileButtonStyle(row: MovieCatalogRow): "success" | "primary" {
+  const q = qualityBucket(row);
+  return q === "1080p" || q === "1440p" || q === "4K" ? "success" : "primary";
 }

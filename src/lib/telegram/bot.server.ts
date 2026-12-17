@@ -42,7 +42,9 @@ import {
   type MovieEntry,
   type MovieGroup,
   flattenMovieFiles,
-  movieFileButtonLabel,
+  movieFileButtonStyle,
+  movieFileButtonText,
+  movieFileDetail,
 } from "./movie-catalog";
 import { detectUploadQuality, detectionLabel, type QualityDetection } from "./quality-detect";
 import { formatSeasonStatusLine, seriesStatusForRows } from "./series-status.server";
@@ -354,10 +356,12 @@ function movieRowLabel(m: MovieRow): string {
 
 /** Files shown per results page. Telegram allows ~100 buttons; 30 keeps the list readable. */
 const FILES_PER_PAGE = 30;
+const FILE_BUTTONS_PER_ROW = 3;
 
 /**
- * One-tap results: every file of every matching movie is a direct download button
- * (size · language · quality · name (year)), so users don't step through quality → language.
+ * One-tap results: the message lists every file of every matching movie with full detail
+ * (number · size · language · quality, under the movie name), and short coloured buttons
+ * "#n · quality" below open that file directly — no quality → language steps.
  * Missing standard qualities stay requestable through one "Quality request" button per movie.
  */
 function buildResultsMessage(
@@ -369,28 +373,41 @@ function buildResultsMessage(
   const items = flattenMovieFiles(groups);
   const pages = Math.max(1, Math.ceil(items.length / FILES_PER_PAGE));
   const p = Math.min(Math.max(1, page), pages);
-  const slice = items.slice((p - 1) * FILES_PER_PAGE, p * FILES_PER_PAGE);
-  const onPage = [...new Set(slice.map((i) => i.group))];
+  const first = (p - 1) * FILES_PER_PAGE;
+  const slice = items.slice(first, first + FILES_PER_PAGE);
   let text = `👋 *Hey,*\n\n📽️ *Results for* 👉 *${escapeMarkdown(query)}*\n📦 ${items.length} file(s)`;
-  for (const gi of onPage.slice(0, 8)) {
-    const g = groups[gi];
-    const n = g.files.length;
-    text += `\n🎬 ${escapeMarkdown(g.title)}${g.year ? ` (${g.year})` : ""} — ${n} file${n === 1 ? "" : "s"}`;
-  }
-  if (onPage.length > 8) text += `\n…aur ${onPage.length - 8} movies`;
-  text += `\n\n⬇️ *File par tap karein — seedha mil jayegi.*`;
-  if (pages > 1) text += `\n_Page ${p}/${pages}_`;
+  if (pages > 1) text += ` · _Page ${p}/${pages}_`;
   const kb = new InlineKeyboard();
   kb.url("📷 Instagram", INSTAGRAM_URL).row();
-  for (const { group, row } of slice) kb.text(movieFileButtonLabel(row, groups[group]), `send_${row.id}`).row();
+  let lastGroup = -1;
+  let inRow = 0;
+  slice.forEach(({ group, row }, i) => {
+    const n = first + i + 1;
+    if (group !== lastGroup) {
+      const g = groups[group];
+      text += `\n\n🎬 *${escapeMarkdown(g.title)}${g.year ? ` (${g.year})` : ""}*`;
+      if (inRow) kb.row();
+      inRow = 0;
+      lastGroup = group;
+    }
+    text += `\n*${n}.* ${escapeMarkdown(movieFileDetail(row))}`;
+    kb.text(movieFileButtonText(n, row), `send_${row.id}`).style(movieFileButtonStyle(row));
+    if (++inRow === FILE_BUTTONS_PER_ROW) {
+      kb.row();
+      inRow = 0;
+    }
+  });
+  if (inRow) kb.row();
+  text += `\n\n⬇️ *Neeche number wale button par tap karein — file seedha mil jayegi.*`;
   // Missing 480p/720p/1080p/4K → request screen (existing mg| view), only for real movies.
+  const onPage = [...new Set(slice.map((i) => i.group))];
   const requestable = onPage.filter(
     (gi) => !groups[gi].key.startsWith("row:") && movieQualityChoices(groups[gi].files).some((o) => o.count === 0),
   );
   for (const gi of requestable.slice(0, 3)) {
     const g = groups[gi];
     const label = requestable.length === 1 ? "📩 Dusri quality request karein" : `📩 Quality request · ${g.title}`;
-    kb.text(label.slice(0, 64), `mg|${key}|${gi}`).row();
+    kb.text(label.slice(0, 64), `mg|${key}|${gi}`).danger().row();
   }
   return { text, keyboard: kb, pages };
 }
