@@ -1,19 +1,13 @@
 import { uploadIdentity } from "./smart-parse.server";
 
 /**
- * Quality detection for uploads, strongest evidence first:
- *  1. The real picture size Telegram reports for a video (width × height) — exact, like MediaInfo/ffprobe.
- *  2. A quality tag in the file name ("1080p", "2160p", "4K").
- *  3. Bitrate: file size ÷ runtime (Telegram video duration, else TMDB runtime), codec-aware (HEVC/AV1 are smaller).
- *  4. Last resort for movies only: file size alone.
- * A low picture size (≤540p) that the file size clearly contradicts is treated as wrong metadata
- * (see lowQualityContradiction) and the next evidence is used instead.
- * Documents (.mkv sent as file) carry no width/height in Telegram, and a Cloudflare bot cannot download
- * files over 20 MB, so for those the bitrate estimate is the best available evidence.
+ * Quality detection for uploads. Admin rule: the file size decides, for movies and series alike:
+ *   ≤ 450 MB → 360p · ≤ 850 MB → 480p · ≤ 1800 MB → 720p · ≤ 2800 MB → 1080p · above → 4K
+ * (MB = 1024 × 1024 bytes, the same unit the bot shows.) Telegram's width × height, the name tag
+ * and size ÷ runtime are used only when a file has no size. An admin's manual quality pick still wins.
  */
 
 export type DetectedQuality = "360p" | "480p" | "540p" | "720p" | "1080p" | "1440p" | "4K";
-const LADDER: DetectedQuality[] = ["360p", "480p", "540p", "720p", "1080p", "1440p", "4K"];
 
 export interface QualityEvidence {
   width?: number | null;
@@ -93,14 +87,19 @@ export function qualityFromBitrate(mbPerMin: number, name?: string | null): Dete
   return "4K";
 }
 
-/** Old size-only rule, kept as the last resort for full movies. */
+/** Size table (upper limit in MB, inclusive) → quality. */
+export const SIZE_QUALITY_LIMITS_MB: ReadonlyArray<readonly [number, DetectedQuality]> = [
+  [450, "360p"],
+  [850, "480p"],
+  [1800, "720p"],
+  [2800, "1080p"],
+];
+
+/** Quality from file size alone, using the admin's size table. */
 export function qualityFromSizeOnly(bytes?: number | null): DetectedQuality | null {
   if (!bytes || bytes <= 0) return null;
   const mb = bytes / (1024 * 1024);
-  if (mb < 1) return null;
-  if (mb <= 800) return "480p";
-  if (mb <= 1331) return "720p";
-  if (mb <= 2560) return "1080p";
+  for (const [limit, quality] of SIZE_QUALITY_LIMITS_MB) if (mb <= limit) return quality;
   return "4K";
 }
 
@@ -113,92 +112,16 @@ export function videoMinutes(e: QualityEvidence): number | null {
   return null;
 }
 
-/** Biggest movie file that is still believable at this quality when no runtime is known (MiB). */
-const MAX_PLAUSIBLE_MOVIE_MB: Partial<Record<DetectedQuality, number>> = {
-  "360p": 1200,
-  "480p": 1600,
-  "540p": 2000,
-};
-
-/**
- * Telegram's width × height is whatever the uploader's app wrote into the video attributes; re-uploads
- * and some tools write a thumbnail-like size (e.g. 640×360) for a full HD file. A low picture size that
- * the file size clearly contradicts is a metadata error, not the real resolution.
- * Returns the reason when `quality` is not believable for this file, else null.
- */
-export function lowQualityContradiction(
-  quality: DetectedQuality,
-  e: QualityEvidence,
-): string | null {
-  const rung = LADDER.indexOf(quality);
-  if (rung < 0 || rung >= LADDER.indexOf("720p")) return null;
-  const mb = e.fileSize && e.fileSize > 0 ? e.fileSize / (1024 * 1024) : 0;
-  if (!mb) return null;
-  const minutes = videoMinutes(e);
-  if (minutes) {
-    const mbPerMin = mb / minutes;
-    const byRate = qualityFromBitrate(mbPerMin, e.name);
-    // 360p must look like 720p+ by bitrate; 480p/540p must look like 1080p+ (a rich 480p encode is normal).
-    const needs = quality === "360p" ? "720p" : "1080p";
-    if (byRate && LADDER.indexOf(byRate) >= LADDER.indexOf(needs)) {
-      return `${Math.round(mbPerMin * 10) / 10} MB/min ${quality} ke liye bahut zyada hai`;
-    }
-    return null;
-  }
-  const limit = MAX_PLAUSIBLE_MOVIE_MB[quality];
-  if (!e.isSeries && limit && mb > limit) return `${fmtMb(mb)} ki file ${quality} nahi ho sakti`;
-  return null;
-}
-
-function fmtMb(mb: number): string {
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
-}
-
 export function detectQuality(e: QualityEvidence): QualityDetection {
+  // The size table always decides when Telegram gives a file size.
+  const bySize = qualityFromSizeOnly(e.fileSize);
+  if (bySize) return { quality: bySize, source: "size", confidence: "medium" };
+
+  // No size (rare): real resolution → name tag → size ÷ runtime.
   const byVideo = qualityFromResolution(e.width, e.height);
-  let videoDoubt: string | null = null;
-  if (byVideo) {
-    videoDoubt = lowQualityContradiction(byVideo, e);
-    if (!videoDoubt) return { quality: byVideo, source: "video", confidence: "high" };
-  }
-  const withDoubt = (d: QualityDetection): QualityDetection =>
-    videoDoubt && byVideo
-      ? {
-          ...d,
-          warning:
-            `Telegram ne video size ${Number(e.width) || 0}×${Number(e.height) || 0} (${byVideo}) bataya, ` +
-            `par ${videoDoubt}, isliye ${d.quality ?? byVideo} maana.` +
-            (d.warning ? ` ${d.warning}` : ""),
-        }
-      : d;
-
-  const minutes = videoMinutes(e);
-  const mb = e.fileSize && e.fileSize > 0 ? e.fileSize / (1024 * 1024) : 0;
-  const mbPerMin = minutes && mb ? Math.round((mb / minutes) * 10) / 10 : undefined;
-  const byRate = mbPerMin !== undefined ? qualityFromBitrate(mbPerMin, e.name) : null;
-
+  if (byVideo) return { quality: byVideo, source: "video", confidence: "high" };
   const byName = qualityFromName(e.name);
-  if (byName) {
-    const out: QualityDetection = {
-      quality: byName,
-      source: "name",
-      confidence: "medium",
-      mbPerMin,
-    };
-    if (byRate && Math.abs(LADDER.indexOf(byRate) - LADDER.indexOf(byName)) >= 2) {
-      out.warning = `Naam mein ${byName} likha hai, par size/runtime ke hisaab se yeh ~${byRate} jaisi file lagti hai.`;
-    }
-    return withDoubt(out);
-  }
-  if (byRate)
-    return withDoubt({ quality: byRate, source: "bitrate", confidence: "medium", mbPerMin });
-
-  // Series episodes vary too much in length for a size-only guess.
-  if (!e.isSeries) {
-    const bySize = qualityFromSizeOnly(e.fileSize);
-    if (bySize) return withDoubt({ quality: bySize, source: "size", confidence: "low" });
-  }
-  if (byVideo) return withDoubt({ quality: byVideo, source: "video", confidence: "low" });
+  if (byName) return { quality: byName, source: "name", confidence: "medium" };
   return { quality: null, source: null, confidence: "low" };
 }
 
@@ -211,7 +134,7 @@ export function detectionLabel(d: QualityDetection): string {
         ? "file naam se"
         : d.source === "bitrate"
           ? `size ÷ runtime se (${d.mbPerMin} MB/min)`
-          : "sirf size se (andaaza)";
+          : "file size se";
   return `${d.quality} · ${how}`;
 }
 

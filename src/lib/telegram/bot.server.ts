@@ -2747,7 +2747,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
           year: parsed.year ? String(parsed.year) : null,
           language: parsed.language,
           quality: autoQual,
-          quality_source: autoDet.source === "video" && autoDet.confidence !== "high" ? "video_low" : autoDet.source,
+          quality_source: autoDet.source,
           ...media,
         };
         return finishUpload(ctx, pend, uid);
@@ -3297,7 +3297,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const autoQ = det.quality;
       if (autoQ) {
         pend.quality = autoQ;
-        pend.quality_source = det.source === "video" && det.confidence !== "high" ? "video_low" : det.source;
+        pend.quality_source = det.source;
         await setPendingUpload(uid, pend);
         await ctx.answerCallbackQuery({ text: `✅ ${pend.language} · 📺 Auto: ${autoQ}` });
         return finishUpload(ctx, pend, uid);

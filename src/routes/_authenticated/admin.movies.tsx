@@ -517,7 +517,7 @@ function AutoMatchButton({ onDone }: { onDone: () => void }) {
 
 type QualityChange = { id: number; title: string; from: string | null; to: string; how: string };
 
-// Purani files jinki quality khali hai ya size ke hisaab se galat kam (360p/480p) hai: naam ka tag ya size ÷ TMDB runtime se quality bharo.
+// Saved files ki quality size table se: ≤450 MB 360p, ≤850 MB 480p, ≤1800 MB 720p, ≤2800 MB 1080p, upar 4K.
 function QualityRedetectButton({ onDone }: { onDone: () => void }) {
   const run = useServerFn(redetectQualityAdmin);
   const [busy, setBusy] = useState(false);
@@ -553,18 +553,18 @@ function QualityRedetectButton({ onDone }: { onDone: () => void }) {
   return (
     <>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => scan(false)}>
-        {busy && !preview ? "Checking…" : "🔍 Missing / galat quality detect"}
+        {busy && !preview ? "Checking…" : "🔍 Quality size se sahi karo"}
       </Button>
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Missing / galat quality — preview</DialogTitle>
+            <DialogTitle>Quality size se — preview</DialogTitle>
           </DialogHeader>
           {preview && (
             <div className="space-y-2 text-sm">
               <p>
-                {preview.changes.length} files ki quality mil gayi. {preview.manual} files ke liye
-                runtime/naam nahi mila — unhe manually edit karein.
+                {preview.changes.length} files ki quality size table se badlegi. {preview.manual} files
+                ka size saved nahi hai — unhe manually edit karein.
               </p>
               <div className="max-h-80 overflow-auto rounded border">
                 <table className="w-full text-xs">

@@ -1,12 +1,6 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { qualityBucket } from "./movie-catalog";
-import {
-  detectUploadQuality,
-  detectionLabel,
-  lowQualityContradiction,
-  type DetectedQuality,
-} from "./quality-detect";
-import { uploadIdentity } from "./smart-parse.server";
+import { qualityFromSizeOnly } from "./quality-detect";
 
 type Row = {
   id: number;
@@ -17,11 +11,10 @@ type Row = {
 };
 
 /**
- * Fill quality for saved files that have none (they show as "Other quality"), and correct saved
- * 360p/480p/540p values that the file size clearly contradicts (wrong Telegram video metadata,
- * e.g. a 2.3 GB movie saved as 360p). Uses the name tag, then size ÷ TMDB runtime. Size-only guesses are skipped here —
- * they stay in the "needs manual" count so a weak guess never overwrites nothing silently.
- * dryRun=true only reports; apply writes one batch and returns the cursor for the next.
+ * Bring saved files in line with the size table (≤450 MB 360p, ≤850 MB 480p, ≤1800 MB 720p,
+ * ≤2800 MB 1080p, above 4K), movies and series alike. Files without a saved size cannot be
+ * judged; those still without a quality are counted as "manual". dryRun=true only reports; apply writes one batch and
+ * returns the cursor for the next.
  */
 export async function redetectMissingQuality(opts: {
   afterId: number;
@@ -39,29 +32,13 @@ export async function redetectMissingQuality(opts: {
   const changes: { id: number; title: string; from: string | null; to: string; how: string }[] = [];
   let manual = 0;
   for (const row of rows) {
-    const bucket = qualityBucket(row);
-    const evidence = { fileSize: row.file_size, name: row.title, runtimeMinutes: row.runtime };
-    let suspicious = false;
-    if (bucket === "360p" || bucket === "480p" || bucket === "540p") {
-      const isSeries = uploadIdentity(row.title || "").isSeries;
-      suspicious = !!lowQualityContradiction(bucket as DetectedQuality, { ...evidence, isSeries });
-      if (!suspicious) continue;
-    } else if (bucket !== "Other") {
+    const to = qualityFromSizeOnly(row.file_size);
+    if (!to) {
+      if (qualityBucket(row) === "Other") manual++;
       continue;
     }
-    const det = detectUploadQuality(evidence);
-    // A size-only guess may replace a contradicted low quality, never fill an empty one silently.
-    if (!det.quality || (det.source === "size" && !suspicious) || det.quality === bucket) {
-      manual++;
-      continue;
-    }
-    changes.push({
-      id: row.id,
-      title: row.title,
-      from: row.quality,
-      to: det.quality,
-      how: detectionLabel(det),
-    });
+    if (qualityBucket({ quality: row.quality, title: "" }) === to) continue;
+    changes.push({ id: row.id, title: row.title, from: row.quality, to, how: "file size se" });
   }
   if (opts.apply) {
     for (const c of changes) {
