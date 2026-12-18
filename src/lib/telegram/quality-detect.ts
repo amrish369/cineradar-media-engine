@@ -6,6 +6,8 @@ import { uploadIdentity } from "./smart-parse.server";
  *  2. A quality tag in the file name ("1080p", "2160p", "4K").
  *  3. Bitrate: file size ÷ runtime (Telegram video duration, else TMDB runtime), codec-aware (HEVC/AV1 are smaller).
  *  4. Last resort for movies only: file size alone.
+ * A low picture size (≤540p) that the file size clearly contradicts is treated as wrong metadata
+ * (see lowQualityContradiction) and the next evidence is used instead.
  * Documents (.mkv sent as file) carry no width/height in Telegram, and a Cloudflare bot cannot download
  * files over 20 MB, so for those the bitrate estimate is the best available evidence.
  */
@@ -111,9 +113,64 @@ export function videoMinutes(e: QualityEvidence): number | null {
   return null;
 }
 
+/** Biggest movie file that is still believable at this quality when no runtime is known (MiB). */
+const MAX_PLAUSIBLE_MOVIE_MB: Partial<Record<DetectedQuality, number>> = {
+  "360p": 1200,
+  "480p": 1600,
+  "540p": 2000,
+};
+
+/**
+ * Telegram's width × height is whatever the uploader's app wrote into the video attributes; re-uploads
+ * and some tools write a thumbnail-like size (e.g. 640×360) for a full HD file. A low picture size that
+ * the file size clearly contradicts is a metadata error, not the real resolution.
+ * Returns the reason when `quality` is not believable for this file, else null.
+ */
+export function lowQualityContradiction(
+  quality: DetectedQuality,
+  e: QualityEvidence,
+): string | null {
+  const rung = LADDER.indexOf(quality);
+  if (rung < 0 || rung >= LADDER.indexOf("720p")) return null;
+  const mb = e.fileSize && e.fileSize > 0 ? e.fileSize / (1024 * 1024) : 0;
+  if (!mb) return null;
+  const minutes = videoMinutes(e);
+  if (minutes) {
+    const mbPerMin = mb / minutes;
+    const byRate = qualityFromBitrate(mbPerMin, e.name);
+    // 360p must look like 720p+ by bitrate; 480p/540p must look like 1080p+ (a rich 480p encode is normal).
+    const needs = quality === "360p" ? "720p" : "1080p";
+    if (byRate && LADDER.indexOf(byRate) >= LADDER.indexOf(needs)) {
+      return `${Math.round(mbPerMin * 10) / 10} MB/min ${quality} ke liye bahut zyada hai`;
+    }
+    return null;
+  }
+  const limit = MAX_PLAUSIBLE_MOVIE_MB[quality];
+  if (!e.isSeries && limit && mb > limit) return `${fmtMb(mb)} ki file ${quality} nahi ho sakti`;
+  return null;
+}
+
+function fmtMb(mb: number): string {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`;
+}
+
 export function detectQuality(e: QualityEvidence): QualityDetection {
   const byVideo = qualityFromResolution(e.width, e.height);
-  if (byVideo) return { quality: byVideo, source: "video", confidence: "high" };
+  let videoDoubt: string | null = null;
+  if (byVideo) {
+    videoDoubt = lowQualityContradiction(byVideo, e);
+    if (!videoDoubt) return { quality: byVideo, source: "video", confidence: "high" };
+  }
+  const withDoubt = (d: QualityDetection): QualityDetection =>
+    videoDoubt && byVideo
+      ? {
+          ...d,
+          warning:
+            `Telegram ne video size ${Number(e.width) || 0}×${Number(e.height) || 0} (${byVideo}) bataya, ` +
+            `par ${videoDoubt}, isliye ${d.quality ?? byVideo} maana.` +
+            (d.warning ? ` ${d.warning}` : ""),
+        }
+      : d;
 
   const minutes = videoMinutes(e);
   const mb = e.fileSize && e.fileSize > 0 ? e.fileSize / (1024 * 1024) : 0;
@@ -131,15 +188,17 @@ export function detectQuality(e: QualityEvidence): QualityDetection {
     if (byRate && Math.abs(LADDER.indexOf(byRate) - LADDER.indexOf(byName)) >= 2) {
       out.warning = `Naam mein ${byName} likha hai, par size/runtime ke hisaab se yeh ~${byRate} jaisi file lagti hai.`;
     }
-    return out;
+    return withDoubt(out);
   }
-  if (byRate) return { quality: byRate, source: "bitrate", confidence: "medium", mbPerMin };
+  if (byRate)
+    return withDoubt({ quality: byRate, source: "bitrate", confidence: "medium", mbPerMin });
 
   // Series episodes vary too much in length for a size-only guess.
   if (!e.isSeries) {
     const bySize = qualityFromSizeOnly(e.fileSize);
-    if (bySize) return { quality: bySize, source: "size", confidence: "low" };
+    if (bySize) return withDoubt({ quality: bySize, source: "size", confidence: "low" });
   }
+  if (byVideo) return withDoubt({ quality: byVideo, source: "video", confidence: "low" });
   return { quality: null, source: null, confidence: "low" };
 }
 

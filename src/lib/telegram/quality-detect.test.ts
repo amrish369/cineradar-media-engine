@@ -27,6 +27,60 @@ describe("real video resolution", () => {
   });
 });
 
+describe("wrong Telegram video size", () => {
+  it("does not trust 360p for a big movie file (bitrate from Telegram duration)", () => {
+    const d = detectQuality({
+      width: 640,
+      height: 360,
+      duration: 150 * 60,
+      fileSize: 2.32 * GB,
+      name: "Chor Nikal Ke Bhaga 2 2026 Hindi",
+    });
+    expect(d.quality).toBe("1080p");
+    expect(d.source).toBe("bitrate");
+    expect(d.warning).toContain("640×360");
+  });
+  it("does not trust 360p for a >1.2 GB movie when no runtime is known", () => {
+    const d = detectQuality({ width: 640, height: 360, fileSize: 1.54 * GB, name: "Movie Hindi" });
+    expect(d.quality).toBe("1080p");
+    expect(d.source).toBe("size");
+  });
+  it("uses the name tag when Telegram's size is contradicted", () => {
+    const d = detectQuality({
+      width: 480,
+      height: 270,
+      duration: 140 * 60,
+      fileSize: 2.74 * GB,
+      name: "Movie 2026 720p",
+    });
+    expect(d).toMatchObject({ quality: "720p", source: "name" });
+  });
+  it("still trusts a real small 360p/480p file", () => {
+    expect(
+      detectQuality({ width: 640, height: 360, duration: 150 * 60, fileSize: 400 * MB }),
+    ).toMatchObject({ quality: "360p", source: "video", confidence: "high" });
+    expect(
+      detectQuality({ width: 854, height: 480, duration: 140 * 60, fileSize: 900 * MB }),
+    ).toMatchObject({ quality: "480p", source: "video" });
+    expect(
+      detectQuality({ width: 1920, height: 1080, duration: 150 * 60, fileSize: 700 * MB }).quality,
+    ).toBe("1080p");
+  });
+  it("does not judge series files by size alone", () => {
+    const d = detectUploadQuality({
+      width: 640,
+      height: 360,
+      fileSize: 1.5 * GB,
+      name: "Show S01 Combined",
+    });
+    expect(d).toMatchObject({ quality: "360p", source: "video" });
+  });
+  it("fixes the 797 MB / 360p case by bitrate", () => {
+    const d = detectQuality({ width: 640, height: 360, duration: 140 * 60, fileSize: 797 * MB });
+    expect(d).toMatchObject({ quality: "720p", source: "bitrate" });
+  });
+});
+
 describe("name tag", () => {
   it("reads quality tags but not release-group words", () => {
     expect(qualityFromName("War 2019 2160p")).toBe("4K");
@@ -90,6 +144,7 @@ describe("wiring", () => {
     expect(bot).toContain("width: msg.video?.width ?? null");
     expect(bot).toContain("runtimeMinutes: verified?.runtime ?? null");
     expect(bot).toContain('pend.quality_source = "manual"');
+    expect(bot).toContain('"video_low"');
   });
   it("storage-channel auto-index uses the same detector", () => {
     expect(idx).toContain("detectUploadQuality(");
