@@ -65,6 +65,7 @@ import {
   generateAliases,
   normalizeTitle,
 } from "./search.server";
+import { extractSeriesIntent } from "./series-query";
 import {
   banUser,
   clearPendingUpload,
@@ -691,6 +692,44 @@ async function renderSeriesSearchResults(
   }
   keyboard.url("📷 Instagram", INSTAGRAM_URL);
   await tempReply(ctx, `📺 *Webseries mil gayi!*\n\nSahi series chunein:`, { parse_mode: "Markdown", reply_markup: keyboard });
+}
+
+/**
+ * Search text named a season/episode ("Rangbaaz season 1"): open that season
+ * (or episode) straight away when exactly one series matched; otherwise show
+ * the normal series list for the show name.
+ */
+async function renderSeriesIntentResults(
+  ctx: Context,
+  query: string,
+  ranked: MovieRow[],
+  season: number | null,
+  episode: number | null,
+): Promise<void> {
+  const rows = visibleSeriesRows(ranked);
+  const groups = groupSeriesCatalog(rows);
+  const group = groups[0];
+  if (groups.length !== 1 || !group || season === null) {
+    await renderSearchResults(ctx, query, ranked, 1);
+    return;
+  }
+  const seriesIds = new Set(group.files.map((entry) => entry.row.id));
+  const payload: SeriesCatalogPayload = {
+    kind: "series_catalog",
+    query,
+    title: group.title,
+    year: group.year,
+    tmdb_id: group.tmdb_id,
+    ids: [...seriesIds],
+    other_ids: rows.filter((row) => !seriesIds.has(row.id)).map((row) => row.id),
+  };
+  const key = await storePayload(payload);
+  const hasEpisode =
+    episode !== null &&
+    group.files.some((entry) => entry.season === season && !entry.combined && entry.episode_start === episode);
+  if (hasEpisode) return renderSeriesEpisodeView(ctx, key, payload, season, episode!, "all", 1);
+  // Missing seasons show their own "Not available — Request" button.
+  return renderSeriesSeasonView(ctx, key, payload, season, "all", 1, false);
 }
 
 async function renderSeriesSeasonView(
@@ -2905,14 +2944,31 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
 
     const { movieName: parsedName, year: parsedYear, language: parsedLang } = parseQuery(rawQuery);
     const cleanedPre = parseQuery(cleanQuery(rawQuery)).movieName;
-    const allMovies = await fetchCandidatesFor([parsedName, cleanedPre, rawQuery]);
+    // "Rangbaaz season 1" / "Panchayat S3" → show name "rangbaaz" + season 1.
+    const seriesIntent = extractSeriesIntent(parsedName);
+    const seriesBase =
+      seriesIntent.isSeries && seriesIntent.base.length >= 2 && seriesIntent.base !== parsedName.toLowerCase()
+        ? seriesIntent.base
+        : null;
+    const allMovies = await fetchCandidatesFor(
+      seriesBase ? [parsedName, cleanedPre, rawQuery, seriesBase] : [parsedName, cleanedPre, rawQuery],
+    );
+    const seriesHits = (() => {
+      if (!seriesBase) return [] as MovieRow[];
+      let hits = searchMovies(allMovies, seriesBase);
+      if (parsedLang) hits = hits.filter((m) => langOk(m.language, parsedLang));
+      return groupSeriesCatalog(visibleSeriesRows(hits)).length > 0 ? hits : [];
+    })();
     if (!isA) {
       // Dashboard "Searches" report: what users looked for and whether the database had it.
       const direct = searchMovies(allMovies, parsedName).length;
       const cleaned = direct === 0 && cleanedPre.length >= 3 && cleanedPre.toLowerCase() !== parsedName.toLowerCase()
         ? searchMovies(allMovies, cleanedPre).length : 0;
       const { logSearch } = await import("./insights.server");
-      await logSearch(uid, rawQuery, Math.max(direct, cleaned), ctx.chat?.type);
+      await logSearch(uid, rawQuery, Math.max(direct, cleaned, seriesHits.length), ctx.chat?.type);
+    }
+    if (seriesBase && seriesHits.length > 0) {
+      return renderSeriesIntentResults(ctx, seriesBase, seriesHits, seriesIntent.season, seriesIntent.episode);
     }
     {
       let quick = searchMovies(allMovies, parsedName);
@@ -2920,7 +2976,8 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       if (parsedLang) quick = quick.filter((m) => langOk(m.language, parsedLang));
       if (quick.length > 0) return renderSearchResults(ctx, parsedName, quick, 1);
     }
-    const tmdb = await tmdbSearchByTitle(parsedName);
+    const lookupName = seriesBase ?? parsedName;
+    const tmdb = await tmdbSearchByTitle(lookupName);
 
     if (tmdb) {
       let caption = `🎬 *${escapeMarkdown(tmdb.Title)}* (${tmdb.Year})\n`;
@@ -2944,7 +3001,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
         return renderSearchResults(ctx, parsedName, matches, 1);
       }
       if (await tryAiResolve(ctx, rawQuery)) return;
-      return showTMDBRequestButtons(ctx, parsedName, tmdb.Poster, caption + releaseReason(tmdb._releaseDate));
+      return showTMDBRequestButtons(ctx, lookupName, tmdb.Poster, caption + releaseReason(tmdb._releaseDate));
     }
 
     let results = searchMovies(allMovies, parsedName);
@@ -2993,7 +3050,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     }
 
     if (await tryAiResolve(ctx, rawQuery)) return;
-    return showTMDBRequestButtons(ctx, parsedName, null, null);
+    return showTMDBRequestButtons(ctx, lookupName, null, null);
   });
 
   async function deliverToUser(ctx: Context, m: MovieRow) {
