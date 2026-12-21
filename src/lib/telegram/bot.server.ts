@@ -2970,6 +2970,14 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     if (seriesBase && seriesHits.length > 0) {
       return renderSeriesIntentResults(ctx, seriesBase, seriesHits, seriesIntent.season, seriesIntent.episode);
     }
+    // User ne season/episode/"web series" likha = webseries request. Movies mat dikhao.
+    if (seriesBase) {
+      return showTMDBRequestButtons(ctx, seriesBase, null, null, {
+        seriesOnly: true,
+        season: seriesIntent.season,
+        episode: seriesIntent.episode,
+      });
+    }
     {
       let quick = searchMovies(allMovies, parsedName);
       if (parsedYear) quick = quick.filter((m) => String(m.year) === parsedYear);
@@ -3110,34 +3118,72 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     return false;
   }
 
-  async function showTMDBRequestButtons(ctx: Context, query: string, fallbackPoster: string | null, existingCaption: string | null) {
+  async function showTMDBRequestButtons(
+    ctx: Context,
+    query: string,
+    fallbackPoster: string | null,
+    existingCaption: string | null,
+    series: { seriesOnly: boolean; season: number | null; episode: number | null } | null = null,
+  ) {
     const [movieResults, tvResults] = await Promise.all([
-      tmdbSearchMultiple(query, 5),
-      tmdbSearchTvMultiple(query, 5),
+      series?.seriesOnly ? Promise.resolve([] as Awaited<ReturnType<typeof tmdbSearchMultiple>>) : tmdbSearchMultiple(query, 5),
+      tmdbSearchTvMultiple(query, series?.seriesOnly ? 8 : 5),
     ]);
     const tmdbResults = [...movieResults, ...tvResults]
       .sort((a, b) => Number(a.mediaType === "TV") - Number(b.mediaType === "TV"))
       .slice(0, 8);
     const display = tmdbResults;
     const safeQuery = escapeMarkdown(query);
+    const wanted = series?.season != null
+      ? series.episode != null
+        ? ` S${String(series.season).padStart(2, "0")}E${String(series.episode).padStart(2, "0")}`
+        : ` Season ${series.season}`
+      : "";
     const kb = new InlineKeyboard();
     for (const r of display) {
       const isSeries = r.mediaType === "TV";
-      const seasons = isSeries && r.seasonCount ? ` · ${r.seasonCount} seasons` : "";
-      const label = `${isSeries ? "📺" : "🎬"} ${r.title} (${r.year})${seasons}`.slice(0, 64);
+      const seasons = isSeries && !wanted && r.seasonCount ? ` · ${r.seasonCount} seasons` : "";
+      const label = `${isSeries ? "📺" : "🎬"} ${r.title} (${r.year})${isSeries ? wanted : ""}${seasons}`.slice(0, 64);
       const key = await storePayload({
         title: r.title,
         year: r.year,
         language: r.language,
         mediaType: r.mediaType || "Movie",
+        tmdbId: r.tmdbId ?? null,
+        season: isSeries ? series?.season ?? null : null,
+        episode: isSeries ? series?.episode ?? null : null,
         seasonCount: r.seasonCount ?? null,
         nextEpisodeDate: r.nextEpisodeDate ?? null,
         releaseDate: r.releaseDate || "",
       });
       kb.text(label, `req_confirm_${key}`).row();
     }
-    kb.text(`📩 "${query.slice(0, 30)}" Request Karein`, `req_pick_${encodeURIComponent(query)}`).row();
+    if (series?.seriesOnly) {
+      // TMDB par na mile tab bhi request webseries ke roop mein hi jaye.
+      const key = await storePayload({
+        title: query.replace(/\b\w/g, (c) => c.toUpperCase()),
+        year: "",
+        language: "",
+        mediaType: "TV",
+        tmdbId: null,
+        season: series.season,
+        episode: series.episode,
+      });
+      kb.text(`📩 "${query.slice(0, 25)}${wanted}" Request Karein`.slice(0, 64), `req_confirm_${key}`).row();
+    } else {
+      kb.text(`📩 "${query.slice(0, 30)}" Request Karein`, `req_pick_${encodeURIComponent(query)}`).row();
+    }
     kb.url("📷 Instagram", INSTAGRAM_URL);
+    if (series?.seriesOnly) {
+      const head = `📺 *Webseries request:* ${safeQuery}${wanted}\n\n` +
+        `❌ Yeh ${wanted ? wanted.trim() : "series"} abhi hamare paas nahi hai.\n`;
+      const tail = display.length
+        ? `TMDB par yeh webseries mili — sahi series chunein, request admin ko jayegi:`
+        : `Neeche button se request karein — admin jaldi upload karega.`;
+      const poster = display[0]?.poster;
+      if (poster) return tempPhoto(ctx, poster, { caption: head + tail, parse_mode: "Markdown", reply_markup: kb });
+      return tempReply(ctx, head + tail, { parse_mode: "Markdown", reply_markup: kb });
+    }
     if (display.length > 0) {
       const tvOnly = display.every((item) => item.mediaType === "TV");
       const poster = tvOnly ? display[0]?.poster : fallbackPoster || display[0]?.poster;
@@ -3636,11 +3682,31 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
       const year = stored.year || "";
       const lang = stored.language || "";
       const isSeries = stored.mediaType === "TV";
-      const displayName = year && year !== "?" ? `${title} (${year})` : title;
+      const reqSeason = isSeries && Number.isSafeInteger(stored.season) && stored.season > 0 ? Number(stored.season) : null;
+      const reqEpisode = reqSeason !== null && Number.isSafeInteger(stored.episode) ? Number(stored.episode) : null;
+      const seasonTag = reqSeason === null
+        ? ""
+        : reqEpisode === null
+          ? ` · Season ${reqSeason}`
+          : ` · S${String(reqSeason).padStart(2, "0")}E${String(reqEpisode).padStart(2, "0")}`;
+      const displayName = (year && year !== "?" ? `${title} (${year})` : title) + seasonTag;
       const requestName = isSeries ? `[TV Series] ${displayName}` : displayName;
-      const already = await findPendingRequest(uid, requestName);
-      if (already) return ctx.answerCallbackQuery({ text: `⚠️ "${displayName}" already requested!`, show_alert: true });
-      const inserted = await insertRequest(uid, ctx.from.username || null, requestName);
+      let inserted: { id: number } | null = null;
+      if (reqSeason !== null) {
+        // Season/episode request: series_key + season columns, so upload hote hi user ko auto-notify.
+        const result = await createSeriesRequest(
+          { id: uid, username: ctx.from.username ?? null },
+          { title, year: Number(year) || null, tmdb_id: Number(stored.tmdbId) || null },
+          reqSeason,
+          reqEpisode,
+        );
+        if (result === "exists") return ctx.answerCallbackQuery({ text: `⚠️ "${displayName}" already requested!`, show_alert: true });
+        if (result === "error") return ctx.answerCallbackQuery({ text: "⚠️ Request save nahi hui, thodi der baad try karein.", show_alert: true });
+      } else {
+        const already = await findPendingRequest(uid, requestName);
+        if (already) return ctx.answerCallbackQuery({ text: `⚠️ "${displayName}" already requested!`, show_alert: true });
+        inserted = await insertRequest(uid, ctx.from.username || null, requestName);
+      }
       await ctx.answerCallbackQuery({ text: `✅ Request sent: ${displayName.slice(0, 40)}` });
       const reason = stored.releaseDate !== undefined ? releaseReason(stored.releaseDate, isSeries ? "TV" : "Movie") + "\n" : "";
       const seriesInfo = isSeries
