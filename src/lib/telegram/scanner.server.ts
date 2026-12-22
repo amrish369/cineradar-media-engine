@@ -1,6 +1,8 @@
+import type { Api } from "grammy";
+import type { Json } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getSettings } from "./settings.server";
-import { indexChannelPost } from "./autoindex.server";
+import { indexChannelPost, type IndexResult } from "./autoindex.server";
 
 export interface ScanProgress {
   from: number;
@@ -21,15 +23,21 @@ export interface ScanProgress {
 const KEY = "scan_progress";
 
 export async function getScanProgress(): Promise<ScanProgress | null> {
-  const { data } = await supabaseAdmin.from("bot_settings").select("value").eq("key", KEY).maybeSingle();
-  return (data?.value as any) ?? null;
+  const { data } = await supabaseAdmin
+    .from("bot_settings")
+    .select("value")
+    .eq("key", KEY)
+    .maybeSingle();
+  return (data?.value as unknown as ScanProgress | null) ?? null;
 }
 
 export async function saveScanProgress(p: ScanProgress) {
-  await supabaseAdmin.from("bot_settings").upsert(
-    { key: KEY, value: p as any, updated_at: new Date().toISOString() },
-    { onConflict: "key" },
-  );
+  await supabaseAdmin
+    .from("bot_settings")
+    .upsert(
+      { key: KEY, value: p as unknown as NonNullable<Json>, updated_at: new Date().toISOString() },
+      { onConflict: "key" },
+    );
 }
 
 export function newScan(from: number, to: number): ScanProgress {
@@ -53,7 +61,12 @@ export function newScan(from: number, to: number): ScanProgress {
  * chat (the admin), read, then the forwarded copy is deleted immediately.
  * Processes up to `batch` message IDs, keeping time under the webhook limit.
  */
-export async function runScanBatch(api: any, helperChatId: number, p: ScanProgress, batch = 8): Promise<ScanProgress> {
+export async function runScanBatch(
+  api: Api,
+  helperChatId: number,
+  p: ScanProgress,
+  batch = 8,
+): Promise<ScanProgress> {
   const s = await getSettings();
   const storage = Number(s.storage_channel_id);
   // Telegram webhooks time out ~15-20s; stay well under it.
@@ -79,20 +92,26 @@ export async function runScanBatch(api: any, helperChatId: number, p: ScanProgre
       continue;
     }
 
-    let fwd: any = null;
+    let fwd = null;
     try {
       fwd = await api.forwardMessage(helperChatId, storage, mid, { disable_notification: true });
     } catch (e) {
-      const d = String((e as any)?.description || (e as Error).message);
+      const d = String((e as { description?: string } | null)?.description || (e as Error).message);
       const m = d.match(/retry after (\d+)/i);
       if (m) break; // flood wait: stop this batch, resume next click
       p.empty++;
-      p.next++; n++;
+      p.next++;
+      n++;
       await saveScanProgress(p);
       continue;
     }
-    p.next++; n++;
-    try { await api.deleteMessage(helperChatId, fwd.message_id); } catch { /* ignore */ }
+    p.next++;
+    n++;
+    try {
+      await api.deleteMessage(helperChatId, fwd.message_id);
+    } catch {
+      /* ignore */
+    }
     if (!fwd?.video && !fwd?.document) {
       p.empty++;
     } else {
@@ -100,7 +119,9 @@ export async function runScanBatch(api: any, helperChatId: number, p: ScanProgre
         const msg = { ...fwd, chat: { id: storage }, message_id: mid };
         const r = await Promise.race([
           indexChannelPost(msg, false, true),
-          new Promise<any>((res) => setTimeout(() => res({ status: "error" }), 6000)),
+          new Promise<Pick<IndexResult, "status">>((res) =>
+            setTimeout(() => res({ status: "error" }), 6000),
+          ),
         ]);
         if (r.status === "inserted") p.inserted++;
         else if (r.status === "updated") p.updated++;
@@ -119,11 +140,17 @@ export async function runScanBatch(api: any, helperChatId: number, p: ScanProgre
 }
 
 /** Storage channel ka latest message ID (temp message bhej kar turant delete). */
-export async function latestChannelMessageId(api: any): Promise<number | null> {
+export async function latestChannelMessageId(api: Api): Promise<number | null> {
   const s = await getSettings();
   try {
-    const m = await api.sendMessage(Number(s.storage_channel_id), "🔎 sync", { disable_notification: true });
-    try { await api.deleteMessage(Number(s.storage_channel_id), m.message_id); } catch { /* ignore */ }
+    const m = await api.sendMessage(Number(s.storage_channel_id), "🔎 sync", {
+      disable_notification: true,
+    });
+    try {
+      await api.deleteMessage(Number(s.storage_channel_id), m.message_id);
+    } catch {
+      /* ignore */
+    }
     return Number(m.message_id) - 1;
   } catch {
     return null;
@@ -131,15 +158,19 @@ export async function latestChannelMessageId(api: any): Promise<number | null> {
 }
 
 export function scanReport(r: ScanProgress): string {
-  return `🔎 <b>Auto Channel Sync</b> (${r.from} → ${r.to})\n\n` +
+  return (
+    `🔎 <b>Auto Channel Sync</b> (${r.from} → ${r.to})\n\n` +
     `📍 Ab tak: <b>${Math.min(r.next - 1, r.to)}</b>\n` +
     `✅ Naye add: <b>${r.inserted}</b>\n♻️ Update: <b>${r.updated}</b>\n` +
     `⏭ Pehle se the: <b>${r.skipped}</b>\n📭 Khali/non-file: <b>${r.empty}</b>\n❌ Error: <b>${r.errors}</b>\n\n` +
-    (r.running ? `⏳ Background me apne aap chal raha hai…` : `🎉 Sync poora ho gaya!`);
+    (r.running ? `⏳ Background me apne aap chal raha hai…` : `🎉 Sync poora ho gaya!`)
+  );
 }
 
 /** Cron se har minute: chal rahe auto-scan ka agla batch, khatam hone par admin ko report. */
-export async function autoScanTick(token: string): Promise<any> {
+export async function autoScanTick(
+  token: string,
+): Promise<{ scan: "idle" | "running" | "done"; next?: number; to?: number }> {
   const p = await getScanProgress();
   if (!p || !p.running || !p.auto || !p.helper) return { scan: "idle" };
   const { Api } = await import("grammy");

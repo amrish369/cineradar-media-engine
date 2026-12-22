@@ -13,13 +13,11 @@ export const Route = createFileRoute("/m/$id")({
     const m = loaderData?.movie;
     if (!m) {
       return {
-        meta: [
-          { title: "Movie not found — CineRadar" },
-          { name: "robots", content: "noindex" },
-        ],
+        meta: [{ title: "Movie not found — CineRadar" }, { name: "robots", content: "noindex" }],
       };
     }
-    const title = `${m.title}${m.year ? ` (${m.year})` : ""} ${m.quality ?? ""} Download — CineRadar`.trim();
+    const title =
+      `${m.title}${m.year ? ` (${m.year})` : ""} ${m.quality ?? ""} Download — CineRadar`.trim();
     const desc = (
       m.overview ||
       `Download ${m.title}${m.year ? ` (${m.year})` : ""} ${m.language ?? ""} ${m.quality ?? ""} ${fmtSize(m.file_size)} instantly on Telegram.`
@@ -51,7 +49,9 @@ function MoviePage() {
         <div className="max-w-md space-y-4 text-center">
           <h1 className="text-2xl font-bold">Movie not found</h1>
           <p className="text-muted-foreground">Ye file database se hata di gayi hai.</p>
-          <Link to="/movies" className="text-primary underline">Browse all movies</Link>
+          <Link to="/movies" className="text-primary underline">
+            Browse all movies
+          </Link>
         </div>
       </div>
     );
@@ -86,13 +86,23 @@ function MoviePage() {
           <div className="space-y-3">
             <p className="font-mono text-xs text-primary">ID #{movie.id}</p>
             <h1 className="text-2xl font-bold sm:text-3xl">
-              {movie.title} {movie.year ? <span className="text-muted-foreground">({movie.year})</span> : null}
+              {movie.title}{" "}
+              {movie.year ? <span className="text-muted-foreground">({movie.year})</span> : null}
             </h1>
             <div className="flex flex-wrap gap-2 text-xs">
-              {[movie.language, movie.quality, fmtSize(movie.file_size), movie.genres, movie.runtime ? `${movie.runtime} min` : ""]
+              {[
+                movie.language,
+                movie.quality,
+                fmtSize(movie.file_size),
+                movie.genres,
+                movie.runtime ? `${movie.runtime} min` : "",
+              ]
                 .filter(Boolean)
                 .map((chip) => (
-                  <span key={String(chip)} className="rounded-full bg-muted px-3 py-1 text-muted-foreground">
+                  <span
+                    key={String(chip)}
+                    className="rounded-full bg-muted px-3 py-1 text-muted-foreground"
+                  >
                     {chip}
                   </span>
                 ))}
@@ -133,8 +143,8 @@ function MoviePage() {
                     className="flex items-center justify-between rounded-md border border-border px-4 py-3 text-sm hover:bg-muted"
                   >
                     <span>
-                      <span className="font-mono text-xs text-primary">#{o.id}</span>{" "}
-                      {o.title} {o.year ? `(${o.year})` : ""} — {o.language || "N/A"} / {o.quality || "N/A"}
+                      <span className="font-mono text-xs text-primary">#{o.id}</span> {o.title}{" "}
+                      {o.year ? `(${o.year})` : ""} — {o.language || "N/A"} / {o.quality || "N/A"}
                     </span>
                     <span className="text-muted-foreground">{fmtSize(o.file_size)}</span>
                   </Link>

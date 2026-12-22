@@ -1,10 +1,33 @@
-import { createFileRoute, Outlet, redirect, isRedirect, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  isRedirect,
+  Link,
+  useNavigate,
+} from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useState } from "react";
 import { checkIsAdmin } from "@/lib/admin/admin.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { Menu, X, LayoutDashboard, Film, Users, Send, Bot as BotIcon, LogOut, Settings, HardDrive, Inbox, Tv, MessagesSquare, Megaphone, Search as SearchIcon } from "lucide-react";
+import {
+  Menu,
+  X,
+  LayoutDashboard,
+  Film,
+  Users,
+  Send,
+  Bot as BotIcon,
+  LogOut,
+  Settings,
+  HardDrive,
+  Inbox,
+  Tv,
+  MessagesSquare,
+  Megaphone,
+  Search as SearchIcon,
+} from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -23,7 +46,6 @@ export const Route = createFileRoute("/_authenticated")({
   },
   component: Layout,
 });
-
 
 function Layout() {
   const navigate = useNavigate();
@@ -51,7 +73,9 @@ function Layout() {
         setErr((e as Error)?.message || "Could not verify admin access");
         setOk(false);
       });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [check]);
 
   const signOut = async () => {
@@ -60,7 +84,11 @@ function Layout() {
   };
 
   if (ok === null) {
-    return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading…</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center text-muted-foreground">
+        Loading…
+      </div>
+    );
   }
   if (!ok) {
     return (
@@ -77,8 +105,6 @@ function Layout() {
       </div>
     );
   }
-
-
 
   const nav = [
     { to: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -106,7 +132,9 @@ function Layout() {
       </div>
 
       {/* Sidebar */}
-      <aside className={`fixed md:sticky top-0 left-0 z-20 h-screen w-64 border-r bg-card transition-transform md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"} pt-14 md:pt-0`}>
+      <aside
+        className={`fixed md:sticky top-0 left-0 z-20 h-screen w-64 border-r bg-card transition-transform md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"} pt-14 md:pt-0`}
+      >
         <div className="p-4 hidden md:block">
           <div className="font-bold text-lg">CineRadar</div>
           <div className="text-xs text-muted-foreground">Super Admin</div>

@@ -147,8 +147,8 @@ describe("bot wiring", () => {
     );
     expect(src).toContain("`mg|${key}|${gi}`");
     expect(src).toContain('data.startsWith("mrq|")');
-    expect(src).toContain(
-      'data.startsWith("mg|") || data.startsWith("mq|") || data.startsWith("ml|")',
+    expect(src).toMatch(
+      /data\.startsWith\("mg\|"\) \|\|\s*data\.startsWith\("mq\|"\) \|\|\s*data\.startsWith\("ml\|"\)/,
     );
   });
   it("files from the grouped view still go through the normal delivery (force-join checked)", () => {

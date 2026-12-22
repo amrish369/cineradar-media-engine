@@ -33,7 +33,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: any; reset: () => void }) {
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
 
@@ -74,17 +74,37 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Lovable App" },
-      { name: "description", content: "Syncs GitHub bot code with a Telegram bot for consistent message handling and group management." },
+      {
+        name: "description",
+        content:
+          "Syncs GitHub bot code with a Telegram bot for consistent message handling and group management.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Syncs GitHub bot code with a Telegram bot for consistent message handling and group management." },
+      {
+        property: "og:description",
+        content:
+          "Syncs GitHub bot code with a Telegram bot for consistent message handling and group management.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "Lovable App" },
-      { name: "twitter:description", content: "Syncs GitHub bot code with a Telegram bot for consistent message handling and group management." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8d77b811-7236-43f9-83e8-29b7e85c1c7b/id-preview-1aeabb06--1b722323-ac1e-469f-895f-b63ab16c46ce.lovable.app-1779806218988.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8d77b811-7236-43f9-83e8-29b7e85c1c7b/id-preview-1aeabb06--1b722323-ac1e-469f-895f-b63ab16c46ce.lovable.app-1779806218988.png" },
+      {
+        name: "twitter:description",
+        content:
+          "Syncs GitHub bot code with a Telegram bot for consistent message handling and group management.",
+      },
+      {
+        property: "og:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8d77b811-7236-43f9-83e8-29b7e85c1c7b/id-preview-1aeabb06--1b722323-ac1e-469f-895f-b63ab16c46ce.lovable.app-1779806218988.png",
+      },
+      {
+        name: "twitter:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/8d77b811-7236-43f9-83e8-29b7e85c1c7b/id-preview-1aeabb06--1b722323-ac1e-469f-895f-b63ab16c46ce.lovable.app-1779806218988.png",
+      },
     ],
     links: [
       {

@@ -14,9 +14,15 @@ export const Route = createFileRoute("/_authenticated/admin/admins")({
   head: () => ({
     meta: [
       { title: "CineRadar Admin Access" },
-      { name: "description", content: "Manage the email accounts allowed to access the CineRadar admin dashboard." },
+      {
+        name: "description",
+        content: "Manage the email accounts allowed to access the CineRadar admin dashboard.",
+      },
       { property: "og:title", content: "CineRadar Admin Access" },
-      { property: "og:description", content: "Manage the email accounts allowed to access the CineRadar admin dashboard." },
+      {
+        property: "og:description",
+        content: "Manage the email accounts allowed to access the CineRadar admin dashboard.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -30,7 +36,7 @@ function AdminsPage() {
   const add = useServerFn(addAdminByEmail);
   const remove = useServerFn(removeAdminByEmail);
   const { data, isLoading } = useQuery({ queryKey: ["admin", "admins"], queryFn: () => list() });
-  const rows: any[] = data?.rows ?? [];
+  const rows = data?.rows ?? [];
   const [email, setEmail] = useState("");
 
   const onAdd = async () => {
@@ -41,15 +47,15 @@ function AdminsPage() {
     }
     try {
       const res = await add({ data: { email: value } });
-      if ((res as any)?.added === false) {
+      if (res?.added === false) {
         toast.info(`Already admin: ${value.toLowerCase()}`);
       } else {
         toast.success(`Added ${value.toLowerCase()}`);
       }
       setEmail("");
       qc.invalidateQueries({ queryKey: ["admin", "admins"] });
-    } catch (e: any) {
-      toast.error(e.message);
+    } catch (e) {
+      toast.error((e as Error).message);
     }
   };
 
@@ -59,8 +65,8 @@ function AdminsPage() {
       await remove({ data: { email: targetEmail } });
       toast.success(`Removed ${targetEmail}`);
       qc.invalidateQueries({ queryKey: ["admin", "admins"] });
-    } catch (e: any) {
-      toast.error(e.message);
+    } catch (e) {
+      toast.error((e as Error).message);
     }
   };
 
@@ -69,7 +75,9 @@ function AdminsPage() {
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold">Admins</h1>
-          <p className="text-sm text-muted-foreground">Manage who can access the admin dashboard.</p>
+          <p className="text-sm text-muted-foreground">
+            Manage who can access the admin dashboard.
+          </p>
         </div>
       </div>
 
@@ -79,8 +87,9 @@ function AdminsPage() {
           <h2 className="font-semibold">Owner-only lock</h2>
         </div>
         <p className="text-sm text-muted-foreground">
-          Dashboard sirf <span className="font-medium text-foreground">{OWNER_EMAIL}</span> se password login
-          karke khulta hai. Neeche ki list ab access nahi deti; naye admin add nahi ho sakte.
+          Dashboard sirf <span className="font-medium text-foreground">{OWNER_EMAIL}</span> se
+          password login karke khulta hai. Neeche ki list ab access nahi deti; naye admin add nahi
+          ho sakte.
         </p>
       </Card>
 
@@ -94,9 +103,21 @@ function AdminsPage() {
             </tr>
           </thead>
           <tbody>
-            {isLoading && <tr><td colSpan={3} className="p-6 text-center text-muted-foreground">Loading…</td></tr>}
-            {!isLoading && rows.length === 0 && <tr><td colSpan={3} className="p-6 text-center text-muted-foreground">No admins added yet.</td></tr>}
-            {rows.map((admin: any) => (
+            {isLoading && (
+              <tr>
+                <td colSpan={3} className="p-6 text-center text-muted-foreground">
+                  Loading…
+                </td>
+              </tr>
+            )}
+            {!isLoading && rows.length === 0 && (
+              <tr>
+                <td colSpan={3} className="p-6 text-center text-muted-foreground">
+                  No admins added yet.
+                </td>
+              </tr>
+            )}
+            {rows.map((admin) => (
               <tr key={admin.id} className="border-t">
                 <td className="p-2 font-medium">{admin.email}</td>
                 <td className="p-2 text-muted-foreground text-xs">
@@ -109,7 +130,8 @@ function AdminsPage() {
                     disabled={rows.length <= 1}
                     onClick={() => onRemove(admin.email)}
                   >
-                    <Trash2 className="h-3 w-3 mr-1" />Remove
+                    <Trash2 className="h-3 w-3 mr-1" />
+                    Remove
                   </Button>
                 </td>
               </tr>

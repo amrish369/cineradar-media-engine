@@ -11,7 +11,7 @@ describe("group gate: only main + backup required", () => {
   it("never lists the channel as missing", () => {
     const st = buildGateStatus(true, false, false, false);
     expect(st.missing).toEqual(["main", "backup"]);
-    expect(st.missing).not.toContain("channel" as any);
+    expect(st.missing).not.toContain("channel");
   });
 
   it("still needs bot start so files can reach the DM", () => {

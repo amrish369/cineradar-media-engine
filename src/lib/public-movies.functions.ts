@@ -30,7 +30,7 @@ async function activeBotUsername(): Promise<string> {
     .eq("enabled", true)
     .limit(1)
     .maybeSingle();
-  const u = (data as any)?.bot_username as string | undefined;
+  const u = data?.bot_username as string | undefined;
   return (u || process.env["BOT_USERNAME"] || "cineradarai_bot").replace(/^@/, "");
 }
 
@@ -67,7 +67,7 @@ export const getPublicMovie = createServerFn({ method: "GET" })
 
     return {
       movie,
-      others: ((siblings as PublicMovie[]) ?? []),
+      others: (siblings as PublicMovie[]) ?? [],
       botUsername: await activeBotUsername(),
       directDownload: !!movie.file_size && movie.file_size <= SMALL_FILE_LIMIT,
     };
@@ -91,7 +91,7 @@ export const listPublicMovies = createServerFn({ method: "GET" })
       query = query.ilike("title", `%${data.q.trim()}%`);
     }
     const { data: rows, count } = await query;
-    const movies = ((rows as PublicMovie[]) ?? []);
+    const movies = (rows as PublicMovie[]) ?? [];
 
     const missing = movies.filter((m) => !m.poster_url).slice(0, 8);
     if (missing.length) {

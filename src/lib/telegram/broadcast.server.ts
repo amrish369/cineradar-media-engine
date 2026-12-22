@@ -269,7 +269,12 @@ async function sendOne(
   chatId: number,
   job: { text: string; photo_url: string | null; parse_mode: string },
   plain = false,
-): Promise<{ outcome: SendOutcome; retryAfter: number; error: string | null; parseError?: boolean }> {
+): Promise<{
+  outcome: SendOutcome;
+  retryAfter: number;
+  error: string | null;
+  parseError?: boolean;
+}> {
   let outcome: SendOutcome = "failed";
   let error: string | null = null;
   const reqs = buildSendRequests(chatId, job);

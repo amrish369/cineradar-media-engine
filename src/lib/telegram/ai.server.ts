@@ -2,7 +2,11 @@
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL = "openai/gpt-oss-120b";
 
-async function groqChat(messages: { role: string; content: string }[], json = false, maxTokens = 400): Promise<string | null> {
+async function groqChat(
+  messages: { role: string; content: string }[],
+  json = false,
+  maxTokens = 400,
+): Promise<string | null> {
   const key = process.env.GROQ_API_KEY;
   if (!key) return null;
   try {
@@ -21,7 +25,7 @@ async function groqChat(messages: { role: string; content: string }[], json = fa
       console.error("[ai] groq error", res.status, (await res.text()).slice(0, 200));
       return null;
     }
-    const j: any = await res.json();
+    const j = await res.json();
     return j?.choices?.[0]?.message?.content ?? null;
   } catch (e) {
     console.error("[ai] groq fetch failed", e);
@@ -46,7 +50,9 @@ export async function aiResolveTitles(query: string): Promise<string[]> {
   if (!out) return [];
   try {
     const p = JSON.parse(out);
-    return Array.isArray(p.titles) ? p.titles.filter((t: any) => typeof t === "string" && t.trim()).slice(0, 3) : [];
+    return Array.isArray(p.titles)
+      ? p.titles.filter((t: unknown) => typeof t === "string" && t.trim()).slice(0, 3)
+      : [];
   } catch {
     return [];
   }

@@ -70,10 +70,10 @@ export function generateAliases(title: string, originalTitle?: string | null): s
 export function buildSearchText(m: Partial<MovieRow>): string {
   const parts = [
     m.title,
-    (m as any).original_title,
-    (m as any).overview,
-    (m as any).genres,
-    ...(((m as any).aliases as string[] | null) ?? []),
+    m.original_title,
+    m.overview,
+    m.genres,
+    ...((m.aliases as string[] | null) ?? []),
   ]
     .filter(Boolean)
     .map((s) => String(s));
@@ -138,18 +138,17 @@ export function smartSearch(
   // Tier 2 — normalized title / original_title exact: 0.05.
   for (const m of filtered) {
     if (normalizeTitle(m.title) === qNorm) consider(m, 0.05);
-    else if ((m as any).original_title && normalizeTitle((m as any).original_title) === qNorm)
-      consider(m, 0.08);
+    else if (m.original_title && normalizeTitle(m.original_title) === qNorm) consider(m, 0.08);
   }
   // Tier 3 — alias match: 0.12.
   for (const m of filtered) {
-    const aliases: string[] = ((m as any).aliases as string[] | null) ?? [];
+    const aliases: string[] = (m.aliases as string[] | null) ?? [];
     if (aliases.some((a) => a === qNorm || a === qLight)) consider(m, 0.12);
   }
   // Tier 4 — substring: 0.2.
   for (const m of filtered) {
     const t = normalizeTitle(m.title);
-    const orig = normalizeTitle((m as any).original_title || "");
+    const orig = normalizeTitle(m.original_title || "");
     if (t.includes(qNorm) || orig.includes(qNorm)) consider(m, 0.2);
   }
   // Tier 4b — space-insensitive substring ("spiderman" ↔ "spider man"): 0.2.
@@ -157,7 +156,7 @@ export function smartSearch(
   if (cq.length >= 3) {
     for (const m of filtered) {
       const ct = normalizeTitle(m.title).replace(/\s+/g, "");
-      const co = normalizeTitle((m as any).original_title || "").replace(/\s+/g, "");
+      const co = normalizeTitle(m.original_title || "").replace(/\s+/g, "");
       if (ct.includes(cq) || (co && co.includes(cq))) consider(m, 0.2);
     }
   }
@@ -199,12 +198,11 @@ export function smartSearch(
     // warna best match ka title.
     const bestTitle = normalizeTitle(strong[0].movie.title);
     const compact = (s: string) => s.replace(/\s+/g, "");
-    const base =
-      qNorm && compact(bestTitle).startsWith(compact(qNorm)) ? qNorm : bestTitle;
+    const base = qNorm && compact(bestTitle).startsWith(compact(qNorm)) ? qNorm : bestTitle;
     const cBase = compact(base);
 
     const belongs = (m: MovieRow) => {
-      const cands = [normalizeTitle(m.title), normalizeTitle((m as any).original_title || "")]
+      const cands = [normalizeTitle(m.title), normalizeTitle(m.original_title || "")]
         .filter(Boolean)
         .map(compact);
       return cands.some((c) => {
@@ -247,7 +245,11 @@ export function fuzzySuggest(list: MovieRow[], rawQuery: string, limit = 5): Mov
     minMatchCharLength: 2,
     includeScore: true,
   });
-  return fuse.search(qNorm).filter((r) => (r.score ?? 1) <= 0.3).slice(0, limit).map((r) => r.item);
+  return fuse
+    .search(qNorm)
+    .filter((r) => (r.score ?? 1) <= 0.3)
+    .slice(0, limit)
+    .map((r) => r.item);
 }
 
 // ── Dedupe + rank ──────────────────────────────────────────────
@@ -268,21 +270,24 @@ export function dedupeAndRank(
   for (const m of list) {
     // Collapse duplicate movies by strong identity: TMDB id → IMDb id → normalized title.
     // For a given movie, keep the single best variant (verified / archived / better quality).
-    const key = (m as any).tmdb_id
-      ? `t:${(m as any).tmdb_id}`
-      : (m as any).imdb_id
-        ? `i:${(m as any).imdb_id}`
+    const key = m.tmdb_id
+      ? `t:${m.tmdb_id}`
+      : m.imdb_id
+        ? `i:${m.imdb_id}`
         : `n:${normalizeTitle(m.title)}`;
     const prev = seen.get(key);
-    if (!prev) { seen.set(key, m); continue; }
+    if (!prev) {
+      seen.set(key, m);
+      continue;
+    }
     // Prefer verified → archived → better score → newer id.
     const scorePrev = scores?.get(prev.id) ?? 1;
     const scoreCur = scores?.get(m.id) ?? 1;
     const better =
-      (((m as any).tmdb_verified ? 1 : 0) - ((prev as any).tmdb_verified ? 1 : 0)) ||
-      ((m.storage_message_id ? 1 : 0) - (prev.storage_message_id ? 1 : 0)) ||
-      (scorePrev - scoreCur) ||
-      (m.id - prev.id);
+      (m.tmdb_verified ? 1 : 0) - (prev.tmdb_verified ? 1 : 0) ||
+      (m.storage_message_id ? 1 : 0) - (prev.storage_message_id ? 1 : 0) ||
+      scorePrev - scoreCur ||
+      m.id - prev.id;
     if (better > 0) seen.set(key, m);
   }
   const arr = [...seen.values()];

@@ -31,20 +31,49 @@ describe("web-series catalog helpers", () => {
   });
 
   it("keeps a TV-series request matched when a file is uploaded with episode tags", () => {
-    expect(requestMatchesMovie("[TV Series] Mirzapur (2018)", "Mirzapur S01E01"))
-      .toBe(true);
+    expect(requestMatchesMovie("[TV Series] Mirzapur (2018)", "Mirzapur S01E01")).toBe(true);
   });
 
   it("sends one best file per episode and honors a selected quality", () => {
     const groups = groupSeriesCatalog([
-      { id: 1, title: "Panchayat S01E01 480p Hindi", year: 2020, media_type: "TV", quality: "480p", language: "Hindi" },
-      { id: 2, title: "Panchayat S01E01 1080p English", year: 2020, media_type: "TV", quality: "1080p", language: "English" },
-      { id: 3, title: "Panchayat S01E02 720p English", year: 2020, media_type: "TV", quality: "720p", language: "English" },
-      { id: 4, title: "Panchayat S01E02 720p Hindi", year: 2020, media_type: "TV", quality: "720p", language: "Hindi" },
+      {
+        id: 1,
+        title: "Panchayat S01E01 480p Hindi",
+        year: 2020,
+        media_type: "TV",
+        quality: "480p",
+        language: "Hindi",
+      },
+      {
+        id: 2,
+        title: "Panchayat S01E01 1080p English",
+        year: 2020,
+        media_type: "TV",
+        quality: "1080p",
+        language: "English",
+      },
+      {
+        id: 3,
+        title: "Panchayat S01E02 720p English",
+        year: 2020,
+        media_type: "TV",
+        quality: "720p",
+        language: "English",
+      },
+      {
+        id: 4,
+        title: "Panchayat S01E02 720p Hindi",
+        year: 2020,
+        media_type: "TV",
+        quality: "720p",
+        language: "Hindi",
+      },
     ]);
     const entries = groups[0]?.files ?? [];
 
-    expect(chooseSeriesDeliveryEntries(entries, "all").map((entry) => entry.row.id)).toEqual([2, 4]);
+    expect(chooseSeriesDeliveryEntries(entries, "all").map((entry) => entry.row.id)).toEqual([
+      2, 4,
+    ]);
     expect(chooseSeriesDeliveryEntries(entries, "480p").map((entry) => entry.row.id)).toEqual([1]);
   });
 });

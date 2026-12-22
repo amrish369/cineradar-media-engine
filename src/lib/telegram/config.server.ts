@@ -7,7 +7,8 @@ const required = (name: string, fallback?: string) => {
 export const BOT_TOKEN = () => required("BOT_TOKEN");
 export const TMDB_API_KEY = () => required("TMDB_API_KEY");
 export const CHANNEL = () => process.env.CHANNEL || "@cinebotbackupgroup";
-export const CHANNEL_USERNAME = () => (process.env.CHANNEL || "@cinebotbackupgroup").replace("@", "");
+export const CHANNEL_USERNAME = () =>
+  (process.env.CHANNEL || "@cinebotbackupgroup").replace("@", "");
 // Backup / secondary group users can also join to pass force-join
 export const BACKUP_CHANNEL = () => process.env.BACKUP_CHANNEL || "@cinebotbook";
 export const BACKUP_CHANNEL_USERNAME = () =>
@@ -42,8 +43,7 @@ export const AUTO_DELETE_MS = 3 * 60 * 1000;
 export const TMDB_BASE = "https://api.themoviedb.org/3";
 export const TMDB_IMG = "https://image.tmdb.org/t/p/w500";
 export const WEBSITE_URL = "https://www.compressdocument.in/";
-export const INSTAGRAM_URL =
-  "https://www.instagram.com/amrish.369?obrf=MzNtdGVoeHp3YWhq";
+export const INSTAGRAM_URL = "https://www.instagram.com/amrish.369?obrf=MzNtdGVoeHp3YWhq";
 
 // Derived webhook secret (stable, matches Telegram setWebhook value)
 export async function webhookSecret(token?: string): Promise<string> {

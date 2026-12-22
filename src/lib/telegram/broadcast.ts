@@ -110,7 +110,9 @@ export function isParseError(description: string | null | undefined): boolean {
 }
 
 /** Same requests without formatting, so a formatting mistake never stops the whole broadcast. */
-export function withoutParseMode<T extends { method: string; body: Record<string, unknown> }>(reqs: T[]): T[] {
+export function withoutParseMode<T extends { method: string; body: Record<string, unknown> }>(
+  reqs: T[],
+): T[] {
   return reqs.map((r) => {
     const { parse_mode: _drop, ...body } = r.body;
     return { ...r, body };
@@ -118,11 +120,22 @@ export function withoutParseMode<T extends { method: string; body: Record<string
 }
 
 /** Should this webhook request also push the running broadcast forward? (cheap in-memory throttle) */
-export function shouldPiggyback(now: number, lastTryAt: number, noJobUntil: number, minGapMs = 4000): boolean {
+export function shouldPiggyback(
+  now: number,
+  lastTryAt: number,
+  noJobUntil: number,
+  minGapMs = 4000,
+): boolean {
   return now >= noJobUntil && now - lastTryAt >= minGapMs;
 }
 
-export type DbUsage = { used_bytes: number; limit_bytes: number; free_bytes: number; percent: number; level: "ok" | "warn" | "error" };
+export type DbUsage = {
+  used_bytes: number;
+  limit_bytes: number;
+  free_bytes: number;
+  percent: number;
+  level: "ok" | "warn" | "error";
+};
 
 /** Used / free database storage against the plan limit (Supabase Free = 500 MB). */
 export function dbUsageSummary(usedBytes: number, limitMb: number): DbUsage {

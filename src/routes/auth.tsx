@@ -33,7 +33,7 @@ export const Route = createFileRoute("/auth")({
       const { data } = await supabase.auth.getUser();
       if (data.user) throw redirect({ to: "/admin" });
     } catch (e) {
-      if (e && typeof e === "object" && "to" in (e as any)) throw e;
+      if (e && typeof e === "object" && "to" in e) throw e;
     }
   },
   component: AuthPage,
