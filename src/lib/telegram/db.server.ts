@@ -181,16 +181,19 @@ export async function trackUser(
   username?: string,
   botId: number | null = null,
 ): Promise<void> {
-  // Per-bot subscriber list for broadcasts (each bot messages its own users).
-  if (botId) {
-    const { trackSubscriber } = await import("./broadcast.server");
-    await trackSubscriber(botId, userId);
-  }
-  const { data: existing } = await supabaseAdmin
-    .from("tg_users")
-    .select("telegram_id, message_count, last_seen")
-    .eq("telegram_id", userId)
-    .maybeSingle();
+  // Per-bot subscriber list for broadcasts (each bot messages its own users) —
+  // saved alongside the user lookup instead of before it.
+  const subscriberP = botId
+    ? import("./broadcast.server").then(({ trackSubscriber }) => trackSubscriber(botId, userId))
+    : Promise.resolve();
+  const [{ data: existing }] = await Promise.all([
+    supabaseAdmin
+      .from("tg_users")
+      .select("telegram_id, message_count, last_seen")
+      .eq("telegram_id", userId)
+      .maybeSingle(),
+    subscriberP,
+  ]);
 
   // Active-users graph: one row per user per IST day (only written on the first update of the day).
   const { istDay } = await import("./insights");

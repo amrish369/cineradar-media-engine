@@ -1,4 +1,5 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
+import type { UserFromGetMe } from "grammy/types";
 import Fuse from "fuse.js";
 import {
   chooseSeriesDeliveryEntries,
@@ -124,6 +125,7 @@ import { tmdbDetailById } from "./tmdb.server";
 import { planEpisodeButtons, planSeasonButtons } from "./series-audit";
 import { createSeriesRequest, handleSeriesFileIndexed, type SeriesRequestRow } from "./series-requests.server";
 import { parseReferralStart, referralLink } from "./referral";
+import { defer, flushDeferred } from "./deferred";
 
 // ─── helpers ────────────────────────────────────────────────
 function sanitize(s: string | undefined): string {
@@ -1493,8 +1495,13 @@ async function finishUpload(ctx: Context, pend: any, adminId: number) {
 }
 
 // ── bot factory ──
-export function createBot(tokenOverride?: string, botId: number | null = null): Bot {
-  const bot = new Bot(tokenOverride ?? BOT_TOKEN());
+export function createBot(
+  tokenOverride?: string,
+  botId: number | null = null,
+  botInfo?: UserFromGetMe,
+): Bot {
+  // With a cached botInfo, bot.init() skips the Telegram getMe call.
+  const bot = new Bot(tokenOverride ?? BOT_TOKEN(), botInfo ? { botInfo } : undefined);
 
   bot.catch((err) => {
     console.error("[telegram bot]", err.error instanceof Error ? err.error.message : String(err.error));
@@ -1520,18 +1527,22 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     try {
       if (AUTO_DELETE_METHODS.has(method as string)) {
         const chatId = Number((payload as any)?.chat_id);
-        if (Number.isFinite(chatId)) {
-          const s = await getSettings();
-          const storage = Number(s.storage_channel_id);
-          if (s.autodelete_status && chatId !== storage && !keepChats.has(chatId)) {
-            // grammY transformers can receive either Telegram's response envelope
-            // or the already-unwrapped result depending on the active API client.
-            const response: any = res as any;
-            const result: any = response?.ok === true ? response.result : response;
-            const values = Array.isArray(result) ? result : [result];
-            const ids = values.map((value: any) => value?.message_id);
-            await enqueueDelete(chatId, ids, s.autodelete_timer, botId);
-          }
+        // keepMsg() is only active while its send is in flight, so read it now.
+        if (Number.isFinite(chatId) && !keepChats.has(chatId)) {
+          // Queue the delete in the background: the next reply doesn't wait for this DB write.
+          defer("auto-delete outgoing", async () => {
+            const s = await getSettings();
+            const storage = Number(s.storage_channel_id);
+            if (s.autodelete_status && chatId !== storage) {
+              // grammY transformers can receive either Telegram's response envelope
+              // or the already-unwrapped result depending on the active API client.
+              const response: any = res as any;
+              const result: any = response?.ok === true ? response.result : response;
+              const values = Array.isArray(result) ? result : [result];
+              const ids = values.map((value: any) => value?.message_id);
+              await enqueueDelete(chatId, ids, s.autodelete_timer, botId);
+            }
+          });
         }
       }
     } catch (e) {
@@ -1582,14 +1593,13 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     const chatId = ctx.chat?.id;
     const msgId = ctx.message?.message_id ?? ctx.editedMessage?.message_id;
     if (chatId && msgId) {
-      try {
+      // Background: queuing the user's message for deletion must not delay the reply.
+      defer("auto-delete incoming", async () => {
         const s = await getSettings();
         if (s.autodelete_status && Number(chatId) !== Number(s.storage_channel_id)) {
           await enqueueDelete(chatId, [msgId], s.autodelete_timer, botId);
         }
-      } catch (e) {
-        console.error("[auto-delete incoming]", (e as Error).message);
-      }
+      });
     }
     return next();
   });
@@ -1664,6 +1674,13 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
   bot.use(async (ctx, next) => {
     const uid = ctx.from?.id;
     if (!uid) return next();
+    // Start the live join check together with the ban lookup (same result, half the wait).
+    // The gate below still awaits a live Telegram check — nothing is skipped or cached longer.
+    if (!isAdmin(uid) && !ctx.callbackQuery?.data?.startsWith("verify_")) {
+      const chatType = ctx.chat?.type || ctx.callbackQuery?.message?.chat?.type;
+      const inPrivate = chatType === "private";
+      gateStatus(bot, uid, false, inPrivate).catch(() => {});
+    }
     if (await isBanned(uid)) {
       await ctx.reply("🚫 You are banned.").catch(() => {});
       return;
@@ -2737,10 +2754,25 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     const msg = ctx.message;
     const uid = ctx.from!.id;
     const isA = isAdmin(uid);
-    await trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId);
+    // Stats only (last seen / message count / subscriber list) — don't hold the reply for it.
+    defer("trackUser", () => trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId));
+    // Both lookups below are needed for a text message — fetch them together, not one after another.
+    const convoP = msg.text ? getActiveConvo() : Promise.resolve(null);
+    const noteWaitP =
+      msg.text && !msg.text.startsWith("/") && ctx.chat?.type === "private"
+        ? supabaseAdmin
+            .from("payload_store")
+            .select("data, expires_at")
+            .eq("key", `note_wait_${uid}`)
+            .maybeSingle()
+            .then(({ data }) => data)
+        : Promise.resolve(null);
+    // Avoid an unhandled rejection if we return before awaiting one of them.
+    convoP.catch(() => {});
+    noteWaitP.then(undefined, () => {});
 
     if (isA && msg.text && !msg.text.startsWith("/")) {
-      const active = await getActiveConvo();
+      const active = await convoP;
       if (active && active.admin_id === uid) {
         const pend = await getPendingUpload(uid);
         if (!pend) {
@@ -2755,7 +2787,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     }
 
     if (!isA && msg.text) {
-      const active = await getActiveConvo();
+      const active = await convoP;
       if (active && active.target_user_id === uid) {
         if (msg.text.startsWith("/")) {
           await ctx.reply(
@@ -2773,8 +2805,7 @@ async function deliverUserPendingRequests(ctx: Context, userId: number): Promise
     }
 
     if (msg.text && !msg.text.startsWith("/") && ctx.chat?.type === "private") {
-      const { data: wait } = await supabaseAdmin
-        .from("payload_store").select("data, expires_at").eq("key", `note_wait_${uid}`).maybeSingle();
+      const wait = await noteWaitP;
       if (wait && new Date(wait.expires_at as any).getTime() > Date.now()) {
         await supabaseAdmin.from("payload_store").delete().eq("key", `note_wait_${uid}`);
         const reqId = (wait.data as any)?.reqId;
@@ -4027,5 +4058,7 @@ export async function deliverFileToRequesters(
       out.failed.push({ user_id: uid, reason });
     }
   }
+  // Sent files were queued for auto-delete in the background — finish that before returning.
+  await flushDeferred();
   return out;
 }

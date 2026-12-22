@@ -8,6 +8,7 @@ import {
   resolveGateTarget,
   type MemberCheck,
 } from "./membership";
+import { defer } from "./deferred";
 
 /**
  * Very short in-memory cache so one update (gate middleware + the file send that
@@ -139,18 +140,38 @@ export async function getUserGateStatus(
 ): Promise<GateStatus> {
   const hit = liveCache.get(userId);
   if (!opts.fresh && hit && Date.now() - hit.at < LIVE_CACHE_MS) return hit.status;
+  // Same user already being checked live (e.g. pre-check started next to the ban lookup):
+  // share that live result instead of asking Telegram twice.
+  const running = inFlight.get(userId);
+  if (!opts.fresh && running) return running;
+  const p = liveGateStatus(api, userId, opts).finally(() => {
+    if (inFlight.get(userId) === p) inFlight.delete(userId);
+  });
+  inFlight.set(userId, p);
+  return p;
+}
 
-  const { data: row } = await supabaseAdmin
+const inFlight = new Map<number, Promise<GateStatus>>();
+
+async function liveGateStatus(
+  api: TgApi,
+  userId: number,
+  opts: { fresh?: boolean; assumeStarted?: boolean },
+): Promise<GateStatus> {
+  // Membership row (stats + "started" flag) and both live group checks run in parallel.
+  const rowP = supabaseAdmin
     .from("group_membership")
     .select("telegram_id,started,channel_joined")
     .eq("telegram_id", userId)
-    .maybeSingle();
+    .maybeSingle()
+    .then(({ data }) => data);
 
   const s = await getSettings();
-  const [started, mainCheck, backupCheck] = await Promise.all([
-    opts.assumeStarted || (row as any)?.started ? Promise.resolve(true) : hasStarted(api, userId),
+  const [started, mainCheck, backupCheck, row] = await Promise.all([
+    rowP.then((r) => (opts.assumeStarted || (r as any)?.started ? true : hasStarted(api, userId))),
     checkGroup(api, s.main_group_id, s.main_group_link, userId, "main"),
     checkGroup(api, s.backup_group_id, s.backup_group_link, userId, "backup"),
+    rowP,
   ]);
   const main = passes(mainCheck);
   const backup = passes(backupCheck);
@@ -167,22 +188,25 @@ export async function getUserGateStatus(
     for (const [k, v] of liveCache) if (v.at < cutoff) liveCache.delete(k);
   }
 
-  await supabaseAdmin
-    .from("group_membership")
-    .upsert(
-      {
-        telegram_id: userId,
-        started,
-        main_joined: main,
-        backup_joined: backup,
-        last_checked: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      } as any,
-      { onConflict: "telegram_id" },
-    )
-    .then(({ error }) => {
-      if (error) console.error("[membership] save", error.message);
-    });
+  // Stats only — saved in the background so the reply isn't held up.
+  defer("membership save", () =>
+    supabaseAdmin
+      .from("group_membership")
+      .upsert(
+        {
+          telegram_id: userId,
+          started,
+          main_joined: main,
+          backup_joined: backup,
+          last_checked: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as any,
+        { onConflict: "telegram_id" },
+      )
+      .then(({ error }) => {
+        if (error) console.error("[membership] save", error.message);
+      }),
+  );
 
   return status;
 }
@@ -190,6 +214,7 @@ export async function getUserGateStatus(
 /** Forget the cached result (e.g. right after a chat_member "left" update). */
 export function invalidateGate(userId: number) {
   liveCache.delete(userId);
+  inFlight.delete(userId);
 }
 
 const LABEL: Record<GateStatus["missing"][number], string> = {
