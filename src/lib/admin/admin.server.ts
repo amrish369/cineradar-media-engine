@@ -1,3 +1,4 @@
+import type { Json } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 export async function isEmailAllowed(email: string | null | undefined): Promise<boolean> {
@@ -15,7 +16,7 @@ export async function logActivity(
     await supabaseAdmin.from("activity_logs").insert({
       admin_email: email,
       action,
-      details: details as any,
+      details: details as Json,
     });
   } catch (e) {
     console.error("[admin] logActivity failed", e);
@@ -33,9 +34,12 @@ export async function syncBotWebhook(
 ): Promise<{ ok: boolean; url: string; error?: string }> {
   const url = `${origin.replace(/\/$/, "")}/api/public/telegram/webhook/${botId}`;
   const { data: row } = await supabaseAdmin
-    .from("bot_tokens").select("token").eq("id", botId).maybeSingle();
+    .from("bot_tokens")
+    .select("token")
+    .eq("id", botId)
+    .maybeSingle();
   if (!row) return { ok: false, url, error: "Bot not found" };
-  const token = (row as any).token as string;
+  const token = row.token as string;
   const { webhookSecret } = await import("@/lib/telegram/config.server");
   const secret = await webhookSecret(token);
   try {
@@ -46,9 +50,14 @@ export async function syncBotWebhook(
         url,
         secret_token: secret,
         allowed_updates: [
-          "message", "edited_message", "callback_query",
-          "chat_join_request", "my_chat_member", "chat_member",
-          "channel_post", "edited_channel_post",
+          "message",
+          "edited_message",
+          "callback_query",
+          "chat_join_request",
+          "my_chat_member",
+          "chat_member",
+          "channel_post",
+          "edited_channel_post",
         ],
         drop_pending_updates: dropPending,
       }),

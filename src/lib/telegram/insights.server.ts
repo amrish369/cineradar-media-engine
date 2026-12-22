@@ -38,7 +38,13 @@ export async function logSearch(
 /** Save one file delivered to a user (downloads graph + top downloads). */
 export async function logDownload(
   userId: number,
-  movie: { id: number; title: string; year?: number | null; media_type?: string | null; type?: string | null },
+  movie: {
+    id: number;
+    title: string;
+    year?: number | null;
+    media_type?: string | null;
+    type?: string | null;
+  },
 ): Promise<void> {
   if (!Number.isFinite(userId) || userId <= 0) return;
   try {
@@ -61,7 +67,10 @@ export async function markActiveToday(userId: number): Promise<void> {
   try {
     const { error } = await db
       .from("user_daily_activity")
-      .upsert({ day: istDay(), telegram_id: userId }, { onConflict: "day,telegram_id", ignoreDuplicates: true });
+      .upsert(
+        { day: istDay(), telegram_id: userId },
+        { onConflict: "day,telegram_id", ignoreDuplicates: true },
+      );
     if (error) warn("activity", error.message);
   } catch (e) {
     warn("activity", (e as Error).message);

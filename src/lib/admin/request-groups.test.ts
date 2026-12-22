@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { filterGroups, groupLabel, groupRequests, kindCounts, parseRequest, type RawRequest } from "./request-groups";
+import {
+  filterGroups,
+  groupLabel,
+  groupRequests,
+  kindCounts,
+  parseRequest,
+  type RawRequest,
+} from "./request-groups";
 
 let id = 0;
 function req(title: string, user: number, extra: Partial<RawRequest> = {}): RawRequest {
@@ -46,7 +53,14 @@ describe("request groups", () => {
   });
 
   it("uses the season/episode columns when present", () => {
-    const p = parseRequest(req("Panchayat S03E05", 1, { kind: "season", season: 3, episode: null, series_key: "panchayat" }));
+    const p = parseRequest(
+      req("Panchayat S03E05", 1, {
+        kind: "season",
+        season: 3,
+        episode: null,
+        series_key: "panchayat",
+      }),
+    );
     expect([p.kind, p.season, p.episode, p.seriesKey]).toEqual(["season", 3, null, "panchayat"]);
   });
 
@@ -65,11 +79,25 @@ describe("request groups", () => {
   });
 
   it("labels rows", () => {
-    expect(groupLabel({ kind: "episode", title: "Panchayat", year: 2020, season: 3, episode: 5, quality: null })).toBe(
-      "Panchayat (2020) — S03E05",
-    );
-    expect(groupLabel({ kind: "quality", title: "Baaghi 2", year: 2018, season: null, episode: null, quality: "1080p" })).toBe(
-      "Baaghi 2 (2018) — 1080p",
-    );
+    expect(
+      groupLabel({
+        kind: "episode",
+        title: "Panchayat",
+        year: 2020,
+        season: 3,
+        episode: 5,
+        quality: null,
+      }),
+    ).toBe("Panchayat (2020) — S03E05");
+    expect(
+      groupLabel({
+        kind: "quality",
+        title: "Baaghi 2",
+        year: 2018,
+        season: null,
+        episode: null,
+        quality: "1080p",
+      }),
+    ).toBe("Baaghi 2 (2018) — 1080p");
   });
 });

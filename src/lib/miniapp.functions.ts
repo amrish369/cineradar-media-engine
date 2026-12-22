@@ -52,7 +52,7 @@ async function activeBotUsername(): Promise<string> {
     .eq("enabled", true)
     .limit(1)
     .maybeSingle();
-  const u = (data as any)?.bot_username as string | undefined;
+  const u = data?.bot_username as string | undefined;
   return (u || process.env["BOT_USERNAME"] || "cineradarai_bot").replace(/^@/, "");
 }
 
@@ -89,7 +89,8 @@ export const miniAppFeed = createServerFn({ method: "GET" })
   }))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { groupSeriesCatalog, parseSeriesCatalogFile } = await import("./telegram/smart-parse.server");
+    const { groupSeriesCatalog, parseSeriesCatalogFile } =
+      await import("./telegram/smart-parse.server");
     const perPage = data.section === "series" ? 120 : 24;
     const from = (data.page - 1) * perPage;
 
@@ -102,33 +103,42 @@ export const miniAppFeed = createServerFn({ method: "GET" })
     const q = data.q.trim();
     if (data.section === "series") query = query.or(SERIES_QUERY_FILTERS.join(","));
     if (q.length >= 2) query = query.ilike("title", `%${q}%`);
-    if (data.quality && data.section === "movies") query = query.ilike("quality", `%${data.quality}%`);
+    if (data.quality && data.section === "movies")
+      query = query.ilike("quality", `%${data.quality}%`);
 
     const { data: rows, count } = await query;
     const catalogRows = (rows as MiniMovie[]) ?? [];
 
     if (data.section === "series") {
       const groups = groupSeriesCatalog(catalogRows);
-      const representatives = groups.map((group) =>
-        group.files.find((entry) => entry.row.poster_url) ?? group.files[0],
-      ).filter((entry) => entry !== undefined).map((entry) => entry.row);
+      const representatives = groups
+        .map((group) => group.files.find((entry) => entry.row.poster_url) ?? group.files[0])
+        .filter((entry) => entry !== undefined)
+        .map((entry) => entry.row);
       await fillPosters(representatives, 24);
 
       const series = groups.flatMap((group): MiniSeriesCard[] => {
         const representative = group.files.find((entry) => entry.row.poster_url) ?? group.files[0];
         if (!representative) return [];
-        return [{
-          id: representative.row.id,
-          title: group.title,
-          year: group.year,
-          poster_url: representative.row.poster_url,
-          backdrop_url: representative.row.backdrop_url,
-          overview: representative.row.overview,
-          tmdb_id: group.tmdb_id,
-          file_count: group.files.length,
-          seasons: [...new Set(group.files.map((entry) => entry.season).filter((season): season is number => season !== null))]
-            .sort((a, b) => a - b),
-        }];
+        return [
+          {
+            id: representative.row.id,
+            title: group.title,
+            year: group.year,
+            poster_url: representative.row.poster_url,
+            backdrop_url: representative.row.backdrop_url,
+            overview: representative.row.overview,
+            tmdb_id: group.tmdb_id,
+            file_count: group.files.length,
+            seasons: [
+              ...new Set(
+                group.files
+                  .map((entry) => entry.season)
+                  .filter((season): season is number => season !== null),
+              ),
+            ].sort((a, b) => a - b),
+          },
+        ];
       });
 
       return {
@@ -153,7 +163,9 @@ export const miniAppFeed = createServerFn({ method: "GET" })
         .not("backdrop_url", "is", null)
         .order("id", { ascending: false })
         .limit(24);
-      featured = ((hero as MiniMovie[]) ?? []).filter((movie) => !parseSeriesCatalogFile(movie)).slice(0, 8);
+      featured = ((hero as MiniMovie[]) ?? [])
+        .filter((movie) => !parseSeriesCatalogFile(movie))
+        .slice(0, 8);
     }
 
     return {
@@ -198,7 +210,7 @@ export const miniAppMovie = createServerFn({ method: "GET" })
 
     return {
       movie,
-      versions: ((siblings as MiniMovie[]) ?? []),
+      versions: (siblings as MiniMovie[]) ?? [],
       botUsername: await activeBotUsername(),
     };
   });
@@ -206,10 +218,12 @@ export const miniAppMovie = createServerFn({ method: "GET" })
 export const miniAppSeries = createServerFn({ method: "GET" })
   .inputValidator((d: { id: number }) => ({ id: Number(d?.id) }))
   .handler(async ({ data }) => {
-    if (!Number.isSafeInteger(data.id) || data.id <= 0) return { series: null as MiniSeriesDetail | null };
+    if (!Number.isSafeInteger(data.id) || data.id <= 0)
+      return { series: null as MiniSeriesDetail | null };
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { groupSeriesCatalog, parseSeriesCatalogFile } = await import("./telegram/smart-parse.server");
+    const { groupSeriesCatalog, parseSeriesCatalogFile } =
+      await import("./telegram/smart-parse.server");
     const { data: anchorData } = await supabaseAdmin
       .from("movies")
       .select(COLS)
@@ -229,7 +243,9 @@ export const miniAppSeries = createServerFn({ method: "GET" })
     const rows = ((matches as MiniMovie[]) ?? []).some((movie) => movie.id === anchor.id)
       ? (matches as MiniMovie[])
       : [...((matches as MiniMovie[]) ?? []), anchor];
-    const group = groupSeriesCatalog(rows).find((candidate) => candidate.files.some((entry) => entry.row.id === anchor.id));
+    const group = groupSeriesCatalog(rows).find((candidate) =>
+      candidate.files.some((entry) => entry.row.id === anchor.id),
+    );
     if (!group) return { series: null as MiniSeriesDetail | null };
 
     const representative = group.files.find((entry) => entry.row.poster_url) ?? group.files[0];
@@ -245,8 +261,13 @@ export const miniAppSeries = createServerFn({ method: "GET" })
       overview: representative.row.overview,
       tmdb_id: group.tmdb_id,
       file_count: group.files.length,
-      seasons: [...new Set(group.files.map((entry) => entry.season).filter((season): season is number => season !== null))]
-        .sort((a, b) => a - b),
+      seasons: [
+        ...new Set(
+          group.files
+            .map((entry) => entry.season)
+            .filter((season): season is number => season !== null),
+        ),
+      ].sort((a, b) => a - b),
       files: group.files.map((entry): MiniSeriesFile => ({
         ...entry.row,
         season: entry.season,

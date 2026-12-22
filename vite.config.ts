@@ -1,4 +1,3 @@
-
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
 import { loadEnv } from "vite";
@@ -20,13 +19,12 @@ export default (configEnv: import("vite").ConfigEnv) => {
       plugins: [mcpPlugin()],
       define: {
         "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(
-          env.VITE_SUPABASE_URL || publicBackendUrl
+          env.VITE_SUPABASE_URL || publicBackendUrl,
         ),
         "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(
-          env.VITE_SUPABASE_PUBLISHABLE_KEY || publicBackendKey
+          env.VITE_SUPABASE_PUBLISHABLE_KEY || publicBackendKey,
         ),
       },
     },
   })(configEnv);
 };
-

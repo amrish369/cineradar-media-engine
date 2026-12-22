@@ -104,8 +104,14 @@ import {
 
 describe("broadcast delivery fixes", () => {
   it("detects Telegram formatting errors", () => {
-    expect(isParseError("Bad Request: can't parse entities: Unsupported start tag \"3\" at byte offset 4")).toBe(true);
-    expect(isParseError("Bad Request: can't find end of the entity starting at byte offset 10")).toBe(true);
+    expect(
+      isParseError(
+        'Bad Request: can\'t parse entities: Unsupported start tag "3" at byte offset 4',
+      ),
+    ).toBe(true);
+    expect(
+      isParseError("Bad Request: can't find end of the entity starting at byte offset 10"),
+    ).toBe(true);
     expect(isParseError("Forbidden: bot was blocked by the user")).toBe(false);
     expect(isParseError(null)).toBe(false);
   });
@@ -115,7 +121,9 @@ describe("broadcast delivery fixes", () => {
     const plain = withoutParseMode(reqs);
     expect(plain[0].body).toEqual({ chat_id: 7, text: "a < b & c" });
     expect(reqs[0].body).toHaveProperty("parse_mode", "HTML"); // original untouched
-    const photo = withoutParseMode(buildSendRequests(7, { text: "x", photo_url: "https://p/x.jpg", parse_mode: "HTML" }));
+    const photo = withoutParseMode(
+      buildSendRequests(7, { text: "x", photo_url: "https://p/x.jpg", parse_mode: "HTML" }),
+    );
     expect(photo[0].body).toEqual({ chat_id: 7, photo: "https://p/x.jpg", caption: "x" });
   });
 

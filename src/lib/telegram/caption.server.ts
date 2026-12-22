@@ -1,29 +1,178 @@
 import { parseSmart, seriesTag } from "./smart-parse.server";
 export const KNOWN_LANGUAGES = [
-  "hindi", "english", "tamil", "telugu", "malayalam", "kannada",
-  "dual audio", "multi audio", "punjabi", "bengali", "marathi", "gujarati",
+  "hindi",
+  "english",
+  "tamil",
+  "telugu",
+  "malayalam",
+  "kannada",
+  "dual audio",
+  "multi audio",
+  "punjabi",
+  "bengali",
+  "marathi",
+  "gujarati",
 ];
 
 // Short/typo language codes → canonical language
 const LANG_ALIASES: Record<string, string> = {
-  hin: "hindi", hind: "hindi", hindii: "hindi", hindu: "hindi",
-  eng: "english", engl: "english", englis: "english", englsh: "english", inglish: "english",
-  tam: "tamil", tel: "telugu", telgu: "telugu", mal: "malayalam", kan: "kannada", kann: "kannada",
-  ben: "bengali", bangla: "bengali", mar: "marathi", pun: "punjabi", guj: "gujarati",
+  hin: "hindi",
+  hind: "hindi",
+  hindii: "hindi",
+  hindu: "hindi",
+  eng: "english",
+  engl: "english",
+  englis: "english",
+  englsh: "english",
+  inglish: "english",
+  tam: "tamil",
+  tel: "telugu",
+  telgu: "telugu",
+  mal: "malayalam",
+  kan: "kannada",
+  kann: "kannada",
+  ben: "bengali",
+  bangla: "bengali",
+  mar: "marathi",
+  pun: "punjabi",
+  guj: "gujarati",
 };
 
-const QUALITY_TOKENS = ["2160p","1440p","1080p","720p","540p","480p","360p","4K","UHD","HDR","HD","SD"];
+const QUALITY_TOKENS = [
+  "2160p",
+  "1440p",
+  "1080p",
+  "720p",
+  "540p",
+  "480p",
+  "360p",
+  "4K",
+  "UHD",
+  "HDR",
+  "HD",
+  "SD",
+];
 
 // Release/encode/promo junk that must never reach the title.
 const JUNK_TOKENS = [
-  "hdts","hdtc","hdcam","camrip","cam","ts","tc","predvd","pre dvd","dvdscr","hdrip","dvdrip","brrip","bdrip",
-  "bluray","blu ray","web dl","webdl","web rip","webrip","web","hdtv","amzn","nf","hotstar","zee5","jiocinema",
-  "clean","proper","uncut","hevc","x264","x265","h264","h265","h 264","h 265","10bit","8bit","aac","dd5 1","ddp5 1","5 1","2 0",
-  "aac2 0","aac2","aac5 1","ddp 5 1","ddp 5","ddp","dd 5 1","dd","ac3","eac3","atmos","dts","truehd","flac","opus",
-  "ds4k","4k","uhd","hdr","dv","dolby","vision","sdr","imax","ott","repack","remux","rerip","internal","limited",
-  "jh","psa","yts","rarbg","galaxyrg","tg","hq","hc","hdrip","sony","sonyliv","jio","prime","netflix","dsnp","aha","sun","sunnxt",
-  "esub","esubs","msubs","subs","sub","org","original","line","audio","dubbed","hdr10","mkv","mp4","avi",
-  "full movie","movie","film","print","new","latest","exclusive","uploaded","by","join","telegram","channel",
+  "hdts",
+  "hdtc",
+  "hdcam",
+  "camrip",
+  "cam",
+  "ts",
+  "tc",
+  "predvd",
+  "pre dvd",
+  "dvdscr",
+  "hdrip",
+  "dvdrip",
+  "brrip",
+  "bdrip",
+  "bluray",
+  "blu ray",
+  "web dl",
+  "webdl",
+  "web rip",
+  "webrip",
+  "web",
+  "hdtv",
+  "amzn",
+  "nf",
+  "hotstar",
+  "zee5",
+  "jiocinema",
+  "clean",
+  "proper",
+  "uncut",
+  "hevc",
+  "x264",
+  "x265",
+  "h264",
+  "h265",
+  "h 264",
+  "h 265",
+  "10bit",
+  "8bit",
+  "aac",
+  "dd5 1",
+  "ddp5 1",
+  "5 1",
+  "2 0",
+  "aac2 0",
+  "aac2",
+  "aac5 1",
+  "ddp 5 1",
+  "ddp 5",
+  "ddp",
+  "dd 5 1",
+  "dd",
+  "ac3",
+  "eac3",
+  "atmos",
+  "dts",
+  "truehd",
+  "flac",
+  "opus",
+  "ds4k",
+  "4k",
+  "uhd",
+  "hdr",
+  "dv",
+  "dolby",
+  "vision",
+  "sdr",
+  "imax",
+  "ott",
+  "repack",
+  "remux",
+  "rerip",
+  "internal",
+  "limited",
+  "jh",
+  "psa",
+  "yts",
+  "rarbg",
+  "galaxyrg",
+  "tg",
+  "hq",
+  "hc",
+  "hdrip",
+  "sony",
+  "sonyliv",
+  "jio",
+  "prime",
+  "netflix",
+  "dsnp",
+  "aha",
+  "sun",
+  "sunnxt",
+  "esub",
+  "esubs",
+  "msubs",
+  "subs",
+  "sub",
+  "org",
+  "original",
+  "line",
+  "audio",
+  "dubbed",
+  "hdr10",
+  "mkv",
+  "mp4",
+  "avi",
+  "full movie",
+  "movie",
+  "film",
+  "print",
+  "new",
+  "latest",
+  "exclusive",
+  "uploaded",
+  "by",
+  "join",
+  "telegram",
+  "channel",
 ];
 
 export function qualityFromSize(bytes: number | null | undefined): string | null {
@@ -59,10 +208,10 @@ export function stripJunk(raw: string): string {
   s = s.replace(/\b(please\s+)?forward\s+(your|this|the)\b.*$/i, " ");
   s = s.replace(/\b(powered|uploaded|presented|shared|brought)\s*by\b.*$/i, " ");
   s = s.replace(/https?:\/\/\S+|www\.\S+|t\.me\/\S+|@[\w]+/gi, " ");
-  s = s.replace(/[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\u200D]/gu, " ");
+  s = s.replace(/(?:[\p{Extended_Pictographic}\u2600-\u27BF]|\uFE0F|\u200D)/gu, " ");
   s = s.replace(/\.(mkv|mp4|avi|webm|mov|m4v)\b/gi, " ");
   s = s.replace(/\b\d+(\.\d+)?\s*(mb|gb)\b/gi, " ");
-  s = s.replace(/[._\-\[\]\(\)\{\}|:+,]+/g, " ");
+  s = s.replace(/[._\-[\](){}|:+,]+/g, " ");
   for (const j of [...JUNK_TOKENS].sort((a, b) => b.length - a.length)) {
     s = s.replace(new RegExp(`\\b${j.replace(/ /g, "\\s+")}\\b`, "gi"), " ");
   }
@@ -75,20 +224,32 @@ const NOTICE_RE =
   /\b(?:please\s+)?(?:use|play|watch|open|try)\s+(?:in\s+|with\s+|on\s+)?(?:vlc|mx|mpv|kmplayer|plex)\b.*$|\b(?:vlc|mx)\s*players?\b.*$|\bto\s+avoid\b.*$|\b(?:sound|audio|language)\s*(?:&|and)?\s*(?:language|audio|track)?\s*(?:switching|change|changing|issues?|problem)\b.*$|\bhow\s+to\s+(?:play|watch|download)\b.*$/gi;
 
 export function stripNotices(raw: string): string {
-  return (raw || "")
-    .split(/[\r\n]+/)
-    // Promo lines (Join @xyz, t.me links, "for more movies") pura hatao
-    .filter((l) => !/\b(join|follow|subscribe|share|support)\b.*(@|t\.me|channel|group)|\bfor\s+more\s+(movies|updates)\b|requested\s+by/i.test(l))
-    .map((l) => l
-      .replace(/(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/\S*/gi, " ")
-      .replace(/@[A-Za-z0-9_]{3,}/g, " ")
-      .replace(NOTICE_RE, " ").trim())
-    .filter((l) => l.replace(/[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\s\W]/gu, "").length > 0)
-    .join("\n");
+  return (
+    (raw || "")
+      .split(/[\r\n]+/)
+      // Promo lines (Join @xyz, t.me links, "for more movies") pura hatao
+      .filter(
+        (l) =>
+          !/\b(join|follow|subscribe|share|support)\b.*(@|t\.me|channel|group)|\bfor\s+more\s+(movies|updates)\b|requested\s+by/i.test(
+            l,
+          ),
+      )
+      .map((l) =>
+        l
+          .replace(/(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/\S*/gi, " ")
+          .replace(/@[A-Za-z0-9_]{3,}/g, " ")
+          .replace(NOTICE_RE, " ")
+          .trim(),
+      )
+      .filter((l) => l.replace(/[\p{Extended_Pictographic}\u2600-\u27BF\s\W]/gu, "").length > 0)
+      .join("\n")
+  );
 }
 
 export function parseCaption(raw: string): ParsedCaption {
-  const original = stripNotices(raw).replace(/[\r\n]+/g, " ").trim();
+  const original = stripNotices(raw)
+    .replace(/[\r\n]+/g, " ")
+    .trim();
   if (!original) return { name: "", year: null, language: null, quality: null, part: null };
   let s = original.replace(/\b(powered|uploaded|presented|shared|brought)\s*by\b.*$/i, " ");
   s = s.replace(/[._]+/g, " ");
@@ -101,7 +262,8 @@ export function parseCaption(raw: string): ParsedCaption {
     const re = new RegExp(`\\b${q}\\b`, "i");
     if (re.test(s)) {
       const low = q.toLowerCase();
-      quality = low === "4k" || low === "uhd" || low === "2160p" ? "4K" : low === "hdr" ? "HDR" : low;
+      quality =
+        low === "4k" || low === "uhd" || low === "2160p" ? "4K" : low === "hdr" ? "HDR" : low;
       s = s.replace(re, " ");
       break;
     }
@@ -125,7 +287,8 @@ export function parseCaption(raw: string): ParsedCaption {
   }
   let language: string | null = null;
   const cap = (l: string) => l.replace(/\b\w/g, (c) => c.toUpperCase());
-  if (langs.some((l) => l.includes("audio"))) language = cap(langs.find((l) => l.includes("audio"))!);
+  if (langs.some((l) => l.includes("audio")))
+    language = cap(langs.find((l) => l.includes("audio"))!);
   else if (langs.length >= 3) language = "Multi Audio";
   else if (langs.length === 2) language = "Dual Audio";
   else if (langs.length === 1) language = cap(langs[0]);
@@ -140,8 +303,14 @@ export function parseCaption(raw: string): ParsedCaption {
   // Web-series: "Mirzapur S01 E01-08 Combined" → "Mirzapur S01E01-E08 Combined"
   const smart = parseSmart(original);
   if (smart.kind === "series" && smart.title.length >= 2) {
-    const tag = seriesTag({ title: smart.title, content_kind: "series", season: smart.season,
-      episode_start: smart.episode_start, episode_end: smart.episode_end, is_combined: smart.combined });
+    const tag = seriesTag({
+      title: smart.title,
+      content_kind: "series",
+      season: smart.season,
+      episode_start: smart.episode_start,
+      episode_end: smart.episode_end,
+      is_combined: smart.combined,
+    });
     name = tag ? `${smart.title} ${tag}` : smart.title;
   }
   return { name, year, language, quality, part };
@@ -149,10 +318,12 @@ export function parseCaption(raw: string): ParsedCaption {
 
 /** Normalise a title for request ↔ movie matching. */
 export function matchKey(s: string): string {
-  return stripJunk(s
-    .replace(/^\s*\[(?:tv\s+)?series\]\s*/i, " ")
-    .replace(/\(\s*\d{4}\s*\)/g, " ")
-    .replace(/\b(19|20)\d{2}\b/g, " "))
+  return stripJunk(
+    s
+      .replace(/^\s*\[(?:tv\s+)?series\]\s*/i, " ")
+      .replace(/\(\s*\d{4}\s*\)/g, " ")
+      .replace(/\b(19|20)\d{2}\b/g, " "),
+  )
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")

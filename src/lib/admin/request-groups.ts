@@ -65,13 +65,22 @@ export function parseRequest(r: RawRequest): Parsed {
   const q = parseQualityRequest(raw);
   if (q.quality) {
     const { text, year } = takeYear(q.title.replace(SERIES_PREFIX, ""));
-    return { kind: "quality", base: text, year, season: null, episode: null, quality: q.quality, seriesKey: "" };
+    return {
+      kind: "quality",
+      base: text,
+      year,
+      season: null,
+      episode: null,
+      quality: q.quality,
+      seriesKey: "",
+    };
   }
   const tag = SEASON_TAG.exec(raw);
   const columnKind = r.kind === "season" || r.kind === "episode" ? r.kind : null;
   if (tag || columnKind) {
     const season = r.season ?? (tag ? Number(tag[1]) : null);
-    const episode = columnKind === "season" ? null : (r.episode ?? (tag?.[2] ? Number(tag[2]) : null));
+    const episode =
+      columnKind === "season" ? null : (r.episode ?? (tag?.[2] ? Number(tag[2]) : null));
     const head = tag ? raw.slice(0, tag.index) : raw;
     const { text, year } = takeYear(head.replace(SERIES_PREFIX, ""));
     return {
@@ -86,10 +95,26 @@ export function parseRequest(r: RawRequest): Parsed {
   }
   if (SERIES_PREFIX.test(raw)) {
     const { text, year } = takeYear(raw.replace(SERIES_PREFIX, ""));
-    return { kind: "series", base: text, year, season: null, episode: null, quality: null, seriesKey: searchKey(text) };
+    return {
+      kind: "series",
+      base: text,
+      year,
+      season: null,
+      episode: null,
+      quality: null,
+      seriesKey: searchKey(text),
+    };
   }
   const { text, year } = takeYear(raw);
-  return { kind: "movie", base: text, year, season: null, episode: null, quality: null, seriesKey: "" };
+  return {
+    kind: "movie",
+    base: text,
+    year,
+    season: null,
+    episode: null,
+    quality: null,
+    seriesKey: "",
+  };
 }
 
 function groupKey(p: Parsed): string {
@@ -111,7 +136,9 @@ function pad(n: number | null): string {
   return n === null ? "?" : String(n).padStart(2, "0");
 }
 
-export function groupLabel(g: Pick<RequestGroup, "kind" | "title" | "year" | "season" | "episode" | "quality">): string {
+export function groupLabel(
+  g: Pick<RequestGroup, "kind" | "title" | "year" | "season" | "episode" | "quality">,
+): string {
   const base = `${g.title}${g.year ? ` (${g.year})` : ""}`;
   if (g.kind === "season") return `${base} — Season ${g.season ?? "?"}`;
   if (g.kind === "episode") return `${base} — S${pad(g.season)}E${pad(g.episode)}`;
@@ -121,7 +148,10 @@ export function groupLabel(g: Pick<RequestGroup, "kind" | "title" | "year" | "se
 
 /** One row per title; most-requested first (unique users, then latest request). */
 export function groupRequests(rows: RawRequest[]): RequestGroup[] {
-  const map = new Map<string, { g: RequestGroup; titles: Map<string, number>; seen: Set<number> }>();
+  const map = new Map<
+    string,
+    { g: RequestGroup; titles: Map<string, number>; seen: Set<number> }
+  >();
   for (const r of rows) {
     const p = parseRequest(r);
     if (!p.base) continue;
@@ -162,7 +192,12 @@ export function groupRequests(rows: RawRequest[]): RequestGroup[] {
     if (!e.seen.has(r.user_id)) {
       e.seen.add(r.user_id);
       g.users++;
-      g.requesters.push({ user_id: r.user_id, username: r.username, status: r.status, created_at: r.created_at });
+      g.requesters.push({
+        user_id: r.user_id,
+        username: r.username,
+        status: r.status,
+        created_at: r.created_at,
+      });
     }
     if (r.created_at < g.firstAt) g.firstAt = r.created_at;
     if (r.created_at > g.lastAt) g.lastAt = r.created_at;
@@ -193,7 +228,14 @@ export function filterGroups(
 }
 
 export function kindCounts(groups: RequestGroup[]): Record<RequestKind | "all", number> {
-  const c: Record<RequestKind | "all", number> = { all: groups.length, movie: 0, series: 0, season: 0, episode: 0, quality: 0 };
+  const c: Record<RequestKind | "all", number> = {
+    all: groups.length,
+    movie: 0,
+    series: 0,
+    season: 0,
+    episode: 0,
+    quality: 0,
+  };
   for (const g of groups) c[g.kind]++;
   return c;
 }

@@ -477,8 +477,8 @@ function AutoMatchButton({ onDone }: { onDone: () => void }) {
         if (!r.processed) break;
       }
       toast.success(`Auto-match done: ${matched} matched, ${skipped} need manual check`);
-    } catch (e: any) {
-      toast.error(e?.message ?? "Auto-match failed");
+    } catch (e) {
+      toast.error((e as Error)?.message ?? "Auto-match failed");
     } finally {
       setState((s) => (s ? { ...s, running: false } : s));
       onDone();
@@ -563,8 +563,8 @@ function QualityRedetectButton({ onDone }: { onDone: () => void }) {
           {preview && (
             <div className="space-y-2 text-sm">
               <p>
-                {preview.changes.length} files ki quality size table se badlegi. {preview.manual} files
-                ka size saved nahi hai — unhe manually edit karein.
+                {preview.changes.length} files ki quality size table se badlegi. {preview.manual}{" "}
+                files ka size saved nahi hai — unhe manually edit karein.
               </p>
               <div className="max-h-80 overflow-auto rounded border">
                 <table className="w-full text-xs">

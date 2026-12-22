@@ -22,12 +22,41 @@ export interface SmartMeta {
 }
 
 export const KNOWN_LANGUAGES = [
-  "dual audio", "multi audio", "hindi", "english", "tamil", "telugu",
-  "malayalam", "kannada", "punjabi", "bengali", "marathi", "gujarati",
-  "korean", "japanese", "spanish", "urdu",
+  "dual audio",
+  "multi audio",
+  "hindi",
+  "english",
+  "tamil",
+  "telugu",
+  "malayalam",
+  "kannada",
+  "punjabi",
+  "bengali",
+  "marathi",
+  "gujarati",
+  "korean",
+  "japanese",
+  "spanish",
+  "urdu",
 ];
 
-const QUALITY_TOKENS = ["2160p", "1440p", "1080p", "720p", "540p", "480p", "360p", "4k", "uhd", "hdr", "hdcam", "camrip", "predvd", "hd", "sd"];
+const QUALITY_TOKENS = [
+  "2160p",
+  "1440p",
+  "1080p",
+  "720p",
+  "540p",
+  "480p",
+  "360p",
+  "4k",
+  "uhd",
+  "hdr",
+  "hdcam",
+  "camrip",
+  "predvd",
+  "hd",
+  "sd",
+];
 
 const PROMO_LINE =
   /(https?:\/\/|t\.me\/|www\.|@[A-Za-z0-9_]{3,}|\bjoin\b|\bjoin us\b|\bsubscribe\b|\bvisit\b|\bchannel\b|\bfollow\b|\btelegram\b|\bshare\b|\bpowered\s*by\b|\bupload(ed)?\s*by\b|\brequest\b|\bbackup\b|\bmovies?\s*group\b)/i;
@@ -54,7 +83,9 @@ export function cleanRawText(raw: string): string {
       // The first line often mixes the title with a promo handle — keep the
       // part before the promo marker instead of dropping it completely.
       const head = stripped
-        .split(/https?:\/\/|t\.me\/|www\.|@[A-Za-z0-9_]{3,}|\bjoin\b|\bvisit\b|\bpowered\s*by\b|\bupload(?:ed)?\s*by\b/i)[0]
+        .split(
+          /https?:\/\/|t\.me\/|www\.|@[A-Za-z0-9_]{3,}|\bjoin\b|\bvisit\b|\bpowered\s*by\b|\bupload(?:ed)?\s*by\b/i,
+        )[0]
         .trim();
       if (kept.length === 0 && head.length >= 3) kept.push(head);
       continue;
@@ -82,56 +113,113 @@ function detectSeries(text: string): SeriesHit | null {
     // S01 E01 04 / S01 EP 01 04 — space-separated episode range (no dash)
     {
       re: /\bS\s*(\d{1,2})\s*[.\-_ ]*\s*(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s+(\d{1,3})\b/i,
-      map: (m) => ({ season: +m[1], ep_start: +m[2], ep_end: +m[3], combined: true, consumed: [m[0]] }),
+      map: (m) => ({
+        season: +m[1],
+        ep_start: +m[2],
+        ep_end: +m[3],
+        combined: true,
+        consumed: [m[0]],
+      }),
     },
     // E05 10 / EP 01 04 — episode range without season and without dash
     {
       re: /\b(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s+(\d{1,3})\b/i,
-      map: (m) => ({ season: null, ep_start: +m[1], ep_end: +m[2], combined: true, consumed: [m[0]] }),
+      map: (m) => ({
+        season: null,
+        ep_start: +m[1],
+        ep_end: +m[2],
+        combined: true,
+        consumed: [m[0]],
+      }),
     },
     // S01E01-E08 / S01 EP 01 - 08 / S02EP01 / S01 E01
     {
       re: /\bS\s*(\d{1,2})\s*[.\-_ ]*\s*(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\s*(?:[-–—]|\s+to\s+)\s*(?:E|EP|EPISODE)?\s*(\d{1,3})\b/i,
-      map: (m) => ({ season: +m[1], ep_start: +m[2], ep_end: +m[3], combined: true, consumed: [m[0]] }),
+      map: (m) => ({
+        season: +m[1],
+        ep_start: +m[2],
+        ep_end: +m[3],
+        combined: true,
+        consumed: [m[0]],
+      }),
     },
     {
       re: /\bS\s*(\d{1,2})\s*[.\-_ ]*\s*(?:E|EP|EPS|EPISODE)\s*(\d{1,3})\b/i,
-      map: (m) => ({ season: +m[1], ep_start: +m[2], ep_end: +m[2], combined: combinedWord, consumed: [m[0]] }),
+      map: (m) => ({
+        season: +m[1],
+        ep_start: +m[2],
+        ep_end: +m[2],
+        combined: combinedWord,
+        consumed: [m[0]],
+      }),
     },
     // E01-E08 / EP 01-08 (no season)
     {
       re: /\b(?:E|EP|EPS|EPISODES?)\s*(\d{1,3})\s*(?:[-–—]|\s+to\s+)\s*(?:E|EP)?\s*(\d{1,3})\b/i,
-      map: (m) => ({ season: null, ep_start: +m[1], ep_end: +m[2], combined: true, consumed: [m[0]] }),
+      map: (m) => ({
+        season: null,
+        ep_start: +m[1],
+        ep_end: +m[2],
+        combined: true,
+        consumed: [m[0]],
+      }),
     },
     // Season 2 Episode 4 / Season 02 Ep 4-8
     {
       re: /\bSeason\s*(\d{1,2})\s*(?:[-–—:]|\s)*\s*(?:Episode|Ep|E)\s*(\d{1,3})(?:\s*(?:[-–—]|\s+to\s+)\s*(?:Episode|Ep|E)?\s*(\d{1,3}))?\b/i,
       map: (m) => ({
-        season: +m[1], ep_start: +m[2], ep_end: m[3] ? +m[3] : +m[2],
-        combined: !!m[3] || combinedWord, consumed: [m[0]],
+        season: +m[1],
+        ep_start: +m[2],
+        ep_end: m[3] ? +m[3] : +m[2],
+        combined: !!m[3] || combinedWord,
+        consumed: [m[0]],
       }),
     },
     // S02 01-08 Combined
     {
       re: /\bS\s*(\d{1,2})\s+(\d{1,3})\s*(?:[-–—]|\s+to\s+)\s*(\d{1,3})\b/i,
-      map: (m) => ({ season: +m[1], ep_start: +m[2], ep_end: +m[3], combined: true, consumed: [m[0]] }),
+      map: (m) => ({
+        season: +m[1],
+        ep_start: +m[2],
+        ep_end: +m[3],
+        combined: true,
+        consumed: [m[0]],
+      }),
     },
     // Single episode without a season: "Episode 5" / "EP 05" / "E05"
     {
       re: /\b(?:EPISODE|EP)\s*[.\-_]?\s*(\d{1,3})\b|\bE(\d{2,3})\b/i,
       map: (m) => {
         const episode = +(m[1] ?? m[2]);
-        return { season: null, ep_start: episode, ep_end: episode, combined: false, consumed: [m[0]] };
+        return {
+          season: null,
+          ep_start: episode,
+          ep_end: episode,
+          combined: false,
+          consumed: [m[0]],
+        };
       },
     },
     // Complete Season 2 / Season 2 Complete / S02 Complete
     {
       re: /\b(?:complete\s*)?season\s*(\d{1,2})\b(?:\s*(?:complete|combined))?/i,
-      map: (m) => ({ season: +m[1], ep_start: null, ep_end: null, combined: true, consumed: [m[0]] }),
+      map: (m) => ({
+        season: +m[1],
+        ep_start: null,
+        ep_end: null,
+        combined: true,
+        consumed: [m[0]],
+      }),
     },
     {
       re: /\bS\s*(\d{1,2})\b(?=\s*(?:complete|combined|\b))/i,
-      map: (m) => ({ season: +m[1], ep_start: null, ep_end: null, combined: combinedWord, consumed: [m[0]] }),
+      map: (m) => ({
+        season: +m[1],
+        ep_start: null,
+        ep_end: null,
+        combined: combinedWord,
+        consumed: [m[0]],
+      }),
     },
   ];
 
@@ -155,11 +243,21 @@ function detectQuality(text: string): { quality: string | null; consumed: string
     if (m) {
       const low = q.toLowerCase();
       const quality =
-        low === "4k" || low === "uhd" ? "4K" :
-        low === "hdr" ? "HDR" :
-        low === "hd" ? "HD" : low === "sd" ? "SD" :
-        low === "hdcam" ? "HDCAM" : low === "camrip" ? "CAMRip" :
-        low === "predvd" ? "PreDVD" : low;
+        low === "4k" || low === "uhd"
+          ? "4K"
+          : low === "hdr"
+            ? "HDR"
+            : low === "hd"
+              ? "HD"
+              : low === "sd"
+                ? "SD"
+                : low === "hdcam"
+                  ? "HDCAM"
+                  : low === "camrip"
+                    ? "CAMRip"
+                    : low === "predvd"
+                      ? "PreDVD"
+                      : low;
       return { quality, consumed: m[0] };
     }
   }
@@ -188,7 +286,10 @@ function cleanTitleText(s: string): string {
     .replace(/\s*[-–—:,]+\s*$/g, " ")
     .replace(/^\s*[-–—:,]+\s*/g, " ")
     .replace(/\bN\/A\b/gi, " ")
-    .replace(/\b(?:\w+(?:movies?hd|moviez|flix|hub|4u|rockers)|(?:movies?hd|moviez|hdhub|filmy)\w*)\b/gi, " ")
+    .replace(
+      /\b(?:\w+(?:movies?hd|moviez|flix|hub|4u|rockers)|(?:movies?hd|moviez|hdhub|filmy)\w*)\b/gi,
+      " ",
+    )
     .replace(/\bx\d{1,4}\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -312,11 +413,15 @@ export function seriesCoreTitle(title: string): { title: string; season: number 
 }
 
 /** Parse one stored file's series identity and episode range. */
-export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(row: T): SeriesCatalogEntry<T> | null {
+export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(
+  row: T,
+): SeriesCatalogEntry<T> | null {
   const raw = parseSmart(row.title);
   const core = seriesCoreTitle(raw.title);
   const parsed = { ...raw, title: core.title, season: raw.season ?? core.season };
-  const isTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(`${row.media_type || row.type || ""}`.trim());
+  const isTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(
+    `${row.media_type || row.type || ""}`.trim(),
+  );
   if (parsed.kind !== "series" && !isTv) return null;
   // "Star Wars Episode 4" style movie titles: a TMDB movie match without a season tag is not a series file.
   if (isExplicitMovie(row) && parsed.season === null) return null;
@@ -332,15 +437,22 @@ export function parseSeriesCatalogFile<T extends SeriesCatalogRow>(row: T): Seri
 }
 
 export function normalizeSeriesName(title: string): string {
-  return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 
 /**
  * Episode files uploaded without a season number ("Show E05") belong to Season 1
  * when the series has no other season; otherwise they stay untagged for an admin.
  */
-export function inferMissingSeasons<T extends SeriesCatalogRow>(entries: SeriesCatalogEntry<T>[]): SeriesCatalogEntry<T>[] {
-  const knownSeasons = new Set(entries.map((entry) => entry.season).filter((season): season is number => season !== null));
+export function inferMissingSeasons<T extends SeriesCatalogRow>(
+  entries: SeriesCatalogEntry<T>[],
+): SeriesCatalogEntry<T>[] {
+  const knownSeasons = new Set(
+    entries.map((entry) => entry.season).filter((season): season is number => season !== null),
+  );
   const onlySeasonOne = knownSeasons.size === 0 || (knownSeasons.size === 1 && knownSeasons.has(1));
   if (!onlySeasonOne) return entries;
   return entries.map((entry) =>
@@ -375,16 +487,20 @@ export function groupSeriesCatalog<T extends SeriesCatalogRow>(rows: T[]): Serie
   for (const group of all) {
     if (merged.has(group)) continue;
     const name = normalizeSeriesName(group.title);
-    const target = all.find((other) => other !== group && !merged.has(other) && (
-      (group.tmdb_id !== null && other.tmdb_id === group.tmdb_id) ||
-      (normalizeSeriesName(other.title) === name &&
-        (group.tmdb_id === null || other.tmdb_id === null || group.tmdb_id === other.tmdb_id))
-    ));
+    const target = all.find(
+      (other) =>
+        other !== group &&
+        !merged.has(other) &&
+        ((group.tmdb_id !== null && other.tmdb_id === group.tmdb_id) ||
+          (normalizeSeriesName(other.title) === name &&
+            (group.tmdb_id === null || other.tmdb_id === null || group.tmdb_id === other.tmdb_id))),
+    );
     if (!target) continue;
     target.files.push(...group.files);
     if (!target.tmdb_id && group.tmdb_id) target.tmdb_id = group.tmdb_id;
     // Show the first-aired year: the earliest year any file of the show carries.
-    if (group.year !== null && (target.year === null || group.year < target.year)) target.year = group.year;
+    if (group.year !== null && (target.year === null || group.year < target.year))
+      target.year = group.year;
     merged.add(group);
   }
 
@@ -399,23 +515,29 @@ export function sortSeriesEntries<T extends SeriesCatalogRow>(
   entries: SeriesCatalogEntry<T>[],
 ): SeriesCatalogEntry<T>[] {
   return [...entries].sort((a, b) => {
-    const seasonOrder = (a.season ?? Number.MAX_SAFE_INTEGER) - (b.season ?? Number.MAX_SAFE_INTEGER);
+    const seasonOrder =
+      (a.season ?? Number.MAX_SAFE_INTEGER) - (b.season ?? Number.MAX_SAFE_INTEGER);
     if (seasonOrder) return seasonOrder;
     if (a.combined !== b.combined) return a.combined ? -1 : 1;
-    const episodeOrder = (a.episode_start ?? Number.MAX_SAFE_INTEGER) - (b.episode_start ?? Number.MAX_SAFE_INTEGER);
+    const episodeOrder =
+      (a.episode_start ?? Number.MAX_SAFE_INTEGER) - (b.episode_start ?? Number.MAX_SAFE_INTEGER);
     if (episodeOrder) return episodeOrder;
-    const endOrder = (a.episode_end ?? Number.MAX_SAFE_INTEGER) - (b.episode_end ?? Number.MAX_SAFE_INTEGER);
+    const endOrder =
+      (a.episode_end ?? Number.MAX_SAFE_INTEGER) - (b.episode_end ?? Number.MAX_SAFE_INTEGER);
     if (endOrder) return endOrder;
     return a.row.id - b.row.id;
   });
 }
 
 /** Episode numbers represented by individual or ranged files in a season. */
-export function coveredSeriesEpisodes<T extends SeriesCatalogRow>(entries: SeriesCatalogEntry<T>[]): number[] {
+export function coveredSeriesEpisodes<T extends SeriesCatalogRow>(
+  entries: SeriesCatalogEntry<T>[],
+): number[] {
   const covered = new Set<number>();
   for (const entry of entries) {
     if (entry.episode_start === null || entry.episode_end === null) continue;
-    for (let episode = entry.episode_start; episode <= entry.episode_end; episode++) covered.add(episode);
+    for (let episode = entry.episode_start; episode <= entry.episode_end; episode++)
+      covered.add(episode);
   }
   return [...covered].sort((a, b) => a - b);
 }
@@ -427,7 +549,9 @@ export function missingSeriesEpisodes<T extends SeriesCatalogRow>(
 ): number[] {
   if (entries.some((entry) => entry.combined && entry.episode_start === null)) return [];
   const covered = new Set(coveredSeriesEpisodes(entries));
-  return [...new Set(expectedNumbers)].sort((a, b) => a - b).filter((episode) => !covered.has(episode));
+  return [...new Set(expectedNumbers)]
+    .sort((a, b) => a - b)
+    .filter((episode) => !covered.has(episode));
 }
 
 /** Choose one best-quality file per episode for a one-tap season delivery. */
@@ -448,7 +572,9 @@ export function chooseSeriesDeliveryEntries<T extends SeriesCatalogRow>(
     return raw.toLowerCase().replace(/[^a-z0-9]/g, "") || "other";
   };
   const requested = requestedQuality.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const candidates = entries.filter((entry) => requested === "all" || qualityOf(entry) === requested);
+  const candidates = entries.filter(
+    (entry) => requested === "all" || qualityOf(entry) === requested,
+  );
   if (!candidates.length) return [];
 
   const rank = (entry: SeriesCatalogEntry<T>) => {
@@ -458,11 +584,13 @@ export function chooseSeriesDeliveryEntries<T extends SeriesCatalogRow>(
     return [qualityRank < 0 ? 99 : qualityRank, languageRank, entry.row.id] as const;
   };
   const bestFirst = (a: SeriesCatalogEntry<T>, b: SeriesCatalogEntry<T>) => {
-    const ar = rank(a), br = rank(b);
+    const ar = rank(a),
+      br = rank(b);
     return ar[0] - br[0] || ar[1] - br[1] || ar[2] - br[2];
   };
-  const individuals = candidates.filter((entry) =>
-    !entry.combined && entry.episode_start !== null && entry.episode_start === entry.episode_end,
+  const individuals = candidates.filter(
+    (entry) =>
+      !entry.combined && entry.episode_start !== null && entry.episode_start === entry.episode_end,
   );
   if (individuals.length) {
     const byEpisode = new Map<number, SeriesCatalogEntry<T>>();
@@ -479,7 +607,8 @@ export function chooseSeriesDeliveryEntries<T extends SeriesCatalogRow>(
   if (combined.length) {
     const byRange = new Map<string, SeriesCatalogEntry<T>>();
     for (const entry of combined) {
-      const range = entry.episode_start === null ? "full" : `${entry.episode_start}-${entry.episode_end}`;
+      const range =
+        entry.episode_start === null ? "full" : `${entry.episode_start}-${entry.episode_end}`;
       const previous = byRange.get(range);
       if (!previous || bestFirst(entry, previous) < 0) byRange.set(range, entry);
     }
@@ -518,8 +647,14 @@ export function seriesTagFromText(text: string | null | undefined): string | nul
   if (!text) return null;
   const s = parseSmart(text);
   if (s.kind !== "series") return null;
-  return seriesTag({ title: s.title, content_kind: "series", season: s.season,
-    episode_start: s.episode_start, episode_end: s.episode_end, is_combined: s.combined });
+  return seriesTag({
+    title: s.title,
+    content_kind: "series",
+    season: s.season,
+    episode_start: s.episode_start,
+    episode_end: s.episode_end,
+    is_combined: s.combined,
+  });
 }
 
 /** Append the series tag from `source` to a (TMDB) base title, unless already present. */
@@ -548,7 +683,6 @@ export function episodeLabel(m: CaptionSource): string | null {
   return s;
 }
 
-
 /**
  * User-facing caption built purely from cleaned metadata.
  * Never contains db ids, links, handles or promotional text.
@@ -572,7 +706,6 @@ export function buildUserCaption(
   return lines.join("\n");
 }
 
-
 // ── Catalog repair ─────────────────────────────────────────────
 
 export interface SeriesFixInput extends SeriesCatalogRow {
@@ -582,7 +715,13 @@ export interface SeriesFixInput extends SeriesCatalogRow {
 export interface SeriesFixPlan {
   /** ok = already clean, fix = safe automatic patch, manual = admin must edit, skip = not a series */
   action: "ok" | "fix" | "manual" | "skip";
-  patch: { title?: string; media_type?: string; quality?: string; language?: string; year?: number } | null;
+  patch: {
+    title?: string;
+    media_type?: string;
+    quality?: string;
+    language?: string;
+    year?: number;
+  } | null;
   reason: string | null;
 }
 
@@ -594,7 +733,9 @@ export interface SeriesFixPlan {
  */
 export function planSeriesFix(row: SeriesFixInput, siblingSeasons: number[] = []): SeriesFixPlan {
   const parsed = parseSmart(row.title);
-  const markedTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(`${row.media_type || row.type || ""}`.trim());
+  const markedTv = /^(tv|tv\s*show|series|web\s*series)$/i.test(
+    `${row.media_type || row.type || ""}`.trim(),
+  );
   if (parsed.kind === "series" && parsed.season === null && isExplicitMovie(row)) {
     return { action: "skip", patch: null, reason: null };
   }
@@ -614,7 +755,11 @@ export function planSeriesFix(row: SeriesFixInput, siblingSeasons: number[] = []
     }
     const others = siblingSeasons.filter((value) => value !== 1);
     if (others.length) {
-      return { action: "manual", patch: null, reason: "Season number missing (series ke kai seasons hain)" };
+      return {
+        action: "manual",
+        patch: null,
+        reason: "Season number missing (series ke kai seasons hain)",
+      };
     }
     season = 1;
   }
@@ -662,7 +807,8 @@ export function uploadIdentity(name: string): UploadIdentity {
   const smart = parseSmart(name);
   const core = seriesCoreTitle(smart.title);
   const season = smart.season ?? core.season;
-  const isSeries = smart.kind === "series" && (season !== null || smart.combined) && core.title.length >= 2;
+  const isSeries =
+    smart.kind === "series" && (season !== null || smart.combined) && core.title.length >= 2;
   return {
     isSeries,
     seriesTitle: isSeries ? core.title : null,

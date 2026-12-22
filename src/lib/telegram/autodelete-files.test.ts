@@ -30,12 +30,18 @@ describe("auto-delete: files that must be deleted", () => {
 
 describe("auto-delete: messages that must stay", () => {
   it("request auto-deliveries are kept", () => {
-    expect(block("async function onSeriesFileIndexed")).toMatch(/keepMsg\(userId, \(\) => sendMovieFile/);
-    expect(block("async function autoDeliverPending")).toMatch(/keepMsg\(req\.user_id, \(\) => sendMovieFile/);
-    expect(block("async function deliverUserPendingRequests")).toMatch(/keepMsg\(userId, \(\) => sendMovieFile/);
+    expect(block("async function onSeriesFileIndexed")).toMatch(
+      /keepMsg\(userId, \(\) =>\s*sendMovieFile/,
+    );
+    expect(block("async function autoDeliverPending")).toMatch(
+      /keepMsg\(req\.user_id, \(\) =>\s*sendMovieFile/,
+    );
+    expect(block("async function deliverUserPendingRequests")).toMatch(
+      /keepMsg\(userId, \(\) =>\s*sendMovieFile/,
+    );
     const rdi = block('if (data.startsWith("rdi_"))');
-    expect(rdi).toMatch(/keepMsg\(req\.user_id, \(\) => sendMovieFile/);
-    expect(rdi).toMatch(/keepMsg\(req\.user_id, \(\) => ctx\.api\.sendMessage/);
+    expect(rdi).toMatch(/keepMsg\(req\.user_id, \(\) =>\s*sendMovieFile/);
+    expect(rdi).toMatch(/keepMsg\(req\.user_id, \(\) =>\s*ctx\.api\.sendMessage/);
   });
   it("admin → user messages are kept", () => {
     expect(block('bot.command("dm"')).toContain("keepMsg(targetId");
@@ -51,7 +57,7 @@ describe("auto-delete: messages that must stay", () => {
   });
   it("promotions are kept", () => {
     expect(block('bot.command("promote"')).toContain("keepMsg(ch");
-    expect(src).toContain("keepMsg(t as any");
+    expect(src).toContain("keepMsg(t, ");
   });
   it("broadcast never goes through the delete queue", () => {
     const b = readFileSync(new URL("./broadcast.server.ts", import.meta.url), "utf8");

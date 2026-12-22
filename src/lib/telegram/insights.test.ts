@@ -18,6 +18,10 @@ describe("insights helpers", () => {
     expect(a.media_type).toBe("series");
     expect(a.title_key).toBe(b.title_key);
     const m = downloadIdentity({ title: "Dangal", year: 2016 });
-    expect(m).toEqual({ title: "Dangal (2016)", title_key: "movie:dangal:2016", media_type: "movie" });
+    expect(m).toEqual({
+      title: "Dangal (2016)",
+      title_key: "movie:dangal:2016",
+      media_type: "movie",
+    });
   });
 });

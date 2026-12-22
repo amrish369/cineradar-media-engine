@@ -6,10 +6,17 @@ import { verifyHookSecret } from "@/lib/telegram/hook-auth.server";
 async function tokenForBot(botId: number | null): Promise<string | null> {
   if (botId) {
     const { data } = await supabaseAdmin
-      .from("bot_tokens").select("token,enabled").eq("id", botId).maybeSingle();
-    if (data && (data as any).enabled) return (data as any).token as string;
+      .from("bot_tokens")
+      .select("token,enabled")
+      .eq("id", botId)
+      .maybeSingle();
+    if (data && data.enabled) return data.token as string;
   }
-  try { return BOT_TOKEN(); } catch { return null; }
+  try {
+    return BOT_TOKEN();
+  } catch {
+    return null;
+  }
 }
 
 async function deleteOne(token: string, chatId: number, messageId: number) {
@@ -30,18 +37,25 @@ async function deleteOne(token: string, chatId: number, messageId: number) {
   }
 }
 
-async function retryOrDrop(row: any, error: string, fatal = false) {
+async function retryOrDrop(
+  row: { id: number; attempts?: number | null },
+  error: string,
+  fatal = false,
+) {
   const attempts = Number(row.attempts ?? 0) + 1;
   if (fatal || attempts >= 5) {
     await supabaseAdmin.from("delete_queue").delete().eq("id", row.id);
     return "dropped" as const;
   }
   const backoffSeconds = Math.min(300, 30 * attempts);
-  await supabaseAdmin.from("delete_queue").update({
-    attempts,
-    last_error: error.slice(0, 1000),
-    delete_at: new Date(Date.now() + backoffSeconds * 1000).toISOString(),
-  }).eq("id", row.id);
+  await supabaseAdmin
+    .from("delete_queue")
+    .update({
+      attempts,
+      last_error: error.slice(0, 1000),
+      delete_at: new Date(Date.now() + backoffSeconds * 1000).toISOString(),
+    })
+    .eq("id", row.id);
   return "retried" as const;
 }
 
@@ -54,30 +68,43 @@ async function runOnce(limit = 500) {
     .limit(limit);
   if (error) return { error: error.message, processed: 0, deleted: 0, dropped: 0 };
 
-  let deleted = 0, dropped = 0, retried = 0;
+  let deleted = 0,
+    dropped = 0,
+    retried = 0;
   for (const row of rows ?? []) {
-    const r: any = row;
+    const r = row;
     try {
       const token = await tokenForBot(r.bot_id ?? null);
       if (!token) {
-        const outcome = await retryOrDrop(r, `Bot token unavailable for bot_id=${r.bot_id ?? "legacy"}`);
-        if (outcome === "dropped") dropped++; else retried++;
+        const outcome = await retryOrDrop(
+          r,
+          `Bot token unavailable for bot_id=${r.bot_id ?? "legacy"}`,
+        );
+        if (outcome === "dropped") dropped++;
+        else retried++;
         continue;
       }
       const { ok, code, desc } = await deleteOne(token, Number(r.chat_id), Number(r.message_id));
       const error = `[${code}] ${desc}`;
       const alreadyGone = !ok && /message to delete not found|message not found/i.test(desc);
-      const fatal = !ok && /message can'?t be deleted|bot was kicked|chat not found|not enough rights|need administrator rights/i.test(desc);
+      const fatal =
+        !ok &&
+        /message can'?t be deleted|bot was kicked|chat not found|not enough rights|need administrator rights/i.test(
+          desc,
+        );
       if (ok || alreadyGone) {
         await supabaseAdmin.from("delete_queue").delete().eq("id", r.id);
-        if (ok) deleted++; else dropped++;
+        if (ok) deleted++;
+        else dropped++;
       } else {
         const outcome = await retryOrDrop(r, error, fatal);
-        if (outcome === "dropped") dropped++; else retried++;
+        if (outcome === "dropped") dropped++;
+        else retried++;
       }
     } catch (error) {
       const outcome = await retryOrDrop(r, (error as Error).message || "Unexpected queue error");
-      if (outcome === "dropped") dropped++; else retried++;
+      if (outcome === "dropped") dropped++;
+      else retried++;
     }
   }
   return { processed: (rows ?? []).length, deleted, dropped, retried };

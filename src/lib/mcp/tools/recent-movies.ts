@@ -36,7 +36,7 @@ export default defineTool({
     }
     const rows = data ?? [];
     const lines = rows.map(
-      (r: any) =>
+      (r) =>
         `• ${r.title}${r.year ? ` (${r.year})` : ""}${r.language ? ` [${r.language}]` : ""}${r.quality ? ` ${r.quality}` : ""}`,
     );
     return {

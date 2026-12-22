@@ -1,3 +1,4 @@
+import type { Json } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 export interface MovieRow {
@@ -87,7 +88,7 @@ export async function fetchSearchCandidates(query: string, limit = 300): Promise
   const hit = hotCache.get(key);
   if (hit && Date.now() - hit.at < HOT_TTL_MS) return hit.rows;
 
-  const { data, error } = await (supabaseAdmin as any).rpc("search_movie_candidates", {
+  const { data, error } = await supabaseAdmin.rpc("search_movie_candidates", {
     q: key,
     lim: limit,
   });
@@ -128,14 +129,16 @@ export async function fetchMoviesByIds(ids: number[]): Promise<MovieRow[]> {
   if (!uniqueIds.length) return [];
   const batches: number[][] = [];
   for (let i = 0; i < uniqueIds.length; i += 200) batches.push(uniqueIds.slice(i, i + 200));
-  const results = await Promise.all(batches.map(async (batch) => {
-    const { data, error } = await supabaseAdmin.from("movies").select("*").in("id", batch);
-    if (error) {
-      console.error("[DB] fetchMoviesByIds", error.message);
-      return [] as MovieRow[];
-    }
-    return (data ?? []) as MovieRow[];
-  }));
+  const results = await Promise.all(
+    batches.map(async (batch) => {
+      const { data, error } = await supabaseAdmin.from("movies").select("*").in("id", batch);
+      if (error) {
+        console.error("[DB] fetchMoviesByIds", error.message);
+        return [] as MovieRow[];
+      }
+      return (data ?? []) as MovieRow[];
+    }),
+  );
   return results.flat();
 }
 
@@ -157,7 +160,11 @@ export async function updateMovie(
 ): Promise<{ movie: MovieRow | null; error: string | null }> {
   clearSearchCache();
   const { data, error } = await supabaseAdmin
-    .from("movies").update(patch).eq("id", id).select().single();
+    .from("movies")
+    .update(patch)
+    .eq("id", id)
+    .select()
+    .single();
   if (error) return { movie: null, error: error.message };
   return { movie: data as MovieRow, error: null };
 }
@@ -225,7 +232,10 @@ export async function trackUser(
 
 export async function getUser(userId: number): Promise<UserRow | null> {
   const { data } = await supabaseAdmin
-    .from("tg_users").select("*").eq("telegram_id", userId).maybeSingle();
+    .from("tg_users")
+    .select("*")
+    .eq("telegram_id", userId)
+    .maybeSingle();
   return (data as UserRow) ?? null;
 }
 
@@ -237,7 +247,10 @@ export async function userDisplayName(userId: number): Promise<string> {
 
 export async function isBanned(userId: number): Promise<boolean> {
   const { data } = await supabaseAdmin
-    .from("banned").select("telegram_id").eq("telegram_id", userId).maybeSingle();
+    .from("banned")
+    .select("telegram_id")
+    .eq("telegram_id", userId)
+    .maybeSingle();
   return !!data;
 }
 
@@ -271,7 +284,10 @@ export async function getUserRequests(userId: number): Promise<RequestRow[]> {
   return (data as RequestRow[]) ?? [];
 }
 
-export async function findPendingRequest(userId: number, title: string): Promise<RequestRow | null> {
+export async function findPendingRequest(
+  userId: number,
+  title: string,
+): Promise<RequestRow | null> {
   const { data } = await supabaseAdmin
     .from("requests")
     .select("*")
@@ -282,31 +298,48 @@ export async function findPendingRequest(userId: number, title: string): Promise
   return (data as RequestRow) ?? null;
 }
 
-export async function insertRequest(userId: number, username: string | null, title: string): Promise<RequestRow | null> {
+export async function insertRequest(
+  userId: number,
+  username: string | null,
+  title: string,
+): Promise<RequestRow | null> {
   const { data, error } = await supabaseAdmin
     .from("requests")
     .insert({ user_id: userId, username, title, status: "pending" })
-    .select().single();
-  if (error) { console.error("[DB] insertRequest", error.message); return null; }
+    .select()
+    .single();
+  if (error) {
+    console.error("[DB] insertRequest", error.message);
+    return null;
+  }
   return data as RequestRow;
 }
 
 export async function listPendingRequests(): Promise<RequestRow[]> {
   const { data } = await supabaseAdmin
-    .from("requests").select("*").eq("status", "pending").order("created_at", { ascending: false }).limit(100);
+    .from("requests")
+    .select("*")
+    .eq("status", "pending")
+    .order("created_at", { ascending: false })
+    .limit(100);
   return (data as RequestRow[]) ?? [];
 }
 
 export async function fulfillRequest(id: number): Promise<RequestRow | null> {
   const { data } = await supabaseAdmin
-    .from("requests").update({ status: "fulfilled", fulfilled_at: new Date().toISOString() })
-    .eq("id", id).select().single();
+    .from("requests")
+    .update({ status: "fulfilled", fulfilled_at: new Date().toISOString() })
+    .eq("id", id)
+    .select()
+    .single();
   return (data as RequestRow) ?? null;
 }
 
 export async function logChat(userId: number, role: "user" | "bot", text: string): Promise<void> {
   await supabaseAdmin.from("chat_logs").insert({
-    user_id: userId, role, text: (text ?? "").slice(0, 1000),
+    user_id: userId,
+    role,
+    text: (text ?? "").slice(0, 1000),
   });
 }
 
@@ -321,17 +354,41 @@ export async function storePayload(data: unknown): Promise<string> {
   crypto.getRandomValues(bytes);
   const key = Buffer.from(bytes).toString("base64url");
   const expires_at = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-  await supabaseAdmin.from("payload_store").insert({ key, data: data as any, expires_at });
+  await supabaseAdmin
+    .from("payload_store")
+    .insert({ key, data: data as NonNullable<Json>, expires_at });
   return key;
 }
 
-export async function getPayload(key: string): Promise<any | null> {
-  const { data } = await supabaseAdmin
-    .from("payload_store").select("data").eq("key", key).maybeSingle();
-  return data?.data ?? null;
+/** Callback-button data saved by storePayload. Shape depends on `kind`; callers validate fields. */
+export interface StoredPayload {
+  kind?: string;
+  ids?: number[];
+  other_ids?: number[];
+  mediaType?: string;
+  tmdbId?: number | null;
+  season?: number | null;
+  episode?: number | null;
+  releaseDate?: string | null;
+  seasonCount?: number | null;
+  nextEpisodeDate?: string | null;
+  query?: string;
+  title?: string;
+  year?: string | number | null;
+  language?: string | null;
+  [key: string]: unknown;
 }
 
-export async function consumePayload(key: string): Promise<any | null> {
+export async function getPayload(key: string): Promise<StoredPayload | null> {
+  const { data } = await supabaseAdmin
+    .from("payload_store")
+    .select("data")
+    .eq("key", key)
+    .maybeSingle();
+  return (data?.data ?? null) as StoredPayload | null;
+}
+
+export async function consumePayload(key: string): Promise<StoredPayload | null> {
   const val = await getPayload(key);
   if (val !== null) {
     await supabaseAdmin.from("payload_store").delete().eq("key", key);
@@ -349,15 +406,46 @@ export async function cleanupExpiredPayloads(): Promise<number> {
 }
 
 // pending uploads (admin multi-step)
-export async function getPendingUpload(adminId: number): Promise<any | null> {
-  const { data } = await supabaseAdmin
-    .from("pending_uploads").select("payload").eq("admin_id", adminId).maybeSingle();
-  return data?.payload ?? null;
+/** In-progress admin upload/edit/promotion flow, stored as JSON in pending_uploads.payload. */
+export interface PendingUpload {
+  mode?: string;
+  step?: string;
+  id?: number;
+  name?: string;
+  language?: string | null;
+  quality?: string | null;
+  quality_source?: string | null;
+  year?: string | number | null;
+  file_id?: string;
+  file_kind?: "video" | "document";
+  file_name?: string | null;
+  file_size?: number | null;
+  width?: number | null;
+  height?: number | null;
+  duration?: number | null;
+  field?: string;
+  desc?: string;
+  [key: string]: unknown;
 }
 
-export async function setPendingUpload(adminId: number, payload: any): Promise<void> {
-  await supabaseAdmin.from("pending_uploads")
-    .upsert({ admin_id: adminId, payload, updated_at: new Date().toISOString() }, { onConflict: "admin_id" });
+export async function getPendingUpload(adminId: number): Promise<PendingUpload | null> {
+  const { data } = await supabaseAdmin
+    .from("pending_uploads")
+    .select("payload")
+    .eq("admin_id", adminId)
+    .maybeSingle();
+  return (data?.payload ?? null) as PendingUpload | null;
+}
+
+export async function setPendingUpload(adminId: number, payload: PendingUpload): Promise<void> {
+  await supabaseAdmin.from("pending_uploads").upsert(
+    {
+      admin_id: adminId,
+      payload: payload as NonNullable<Json>,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "admin_id" },
+  );
 }
 
 export async function clearPendingUpload(adminId: number): Promise<void> {
@@ -365,9 +453,14 @@ export async function clearPendingUpload(adminId: number): Promise<void> {
 }
 
 // convo state
-export async function getActiveConvo(): Promise<{ admin_id: number; target_user_id: number } | null> {
+export async function getActiveConvo(): Promise<{
+  admin_id: number;
+  target_user_id: number;
+} | null> {
   const { data } = await supabaseAdmin.from("convos").select("*").limit(1).maybeSingle();
-  return data ? { admin_id: Number(data.admin_id), target_user_id: Number(data.target_user_id) } : null;
+  return data
+    ? { admin_id: Number(data.admin_id), target_user_id: Number(data.target_user_id) }
+    : null;
 }
 
 export async function setConvo(adminId: number, targetUserId: number): Promise<void> {
@@ -381,19 +474,31 @@ export async function endConvo(): Promise<void> {
 
 // ── broadcast logs ──
 export async function insertBroadcastLog(row: {
-  total: number; success: number; failed: number; blocked: number;
-  deleted: number; time_ms: number; admin_id: number | null; message: string;
+  total: number;
+  success: number;
+  failed: number;
+  blocked: number;
+  deleted: number;
+  time_ms: number;
+  admin_id: number | null;
+  message: string;
 }): Promise<number | null> {
   const { data, error } = await supabaseAdmin
-    .from("broadcast_logs").insert(row).select("id").single();
-  if (error) { console.error("[DB] broadcast_log", error.message); return null; }
-  return (data as any)?.id ?? null;
+    .from("broadcast_logs")
+    .insert(row)
+    .select("id")
+    .single();
+  if (error) {
+    console.error("[DB] broadcast_log", error.message);
+    return null;
+  }
+  return data?.id ?? null;
 }
 
 // ── daily TMDB poster dedupe ──
 export async function getSentTmdbIds(): Promise<Set<number>> {
   const { data } = await supabaseAdmin.from("daily_sent_movies").select("tmdb_id");
-  return new Set((data ?? []).map((r: any) => Number(r.tmdb_id)));
+  return new Set((data ?? []).map((r) => Number(r.tmdb_id)));
 }
 
 export async function markTmdbSent(ids: { tmdb_id: number; kind: string }[]): Promise<void> {

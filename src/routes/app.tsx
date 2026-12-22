@@ -16,7 +16,9 @@ export const Route = createFileRoute("/app")({
   validateSearch: (search: Record<string, unknown>): Search => ({
     q: typeof search.q === "string" && search.q ? search.q.slice(0, 80) : undefined,
     quality:
-      typeof search.quality === "string" && search.quality ? search.quality.slice(0, 10) : undefined,
+      typeof search.quality === "string" && search.quality
+        ? search.quality.slice(0, 10)
+        : undefined,
     page: Number(search.page) > 1 ? Number(search.page) : undefined,
   }),
   loaderDeps: ({ search }) => ({
@@ -45,11 +47,32 @@ export const Route = createFileRoute("/app")({
   component: MiniApp,
 });
 
+/** The parts of Telegram's Mini App object (telegram-web-app.js) this page uses. */
+interface TelegramWebApp {
+  ready: () => void;
+  expand: () => void;
+  close: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  openTelegramLink?: (url: string) => void;
+  BackButton?: {
+    show: () => void;
+    hide: () => void;
+    onClick: (cb: () => void) => void;
+    offClick: (cb: () => void) => void;
+  };
+  HapticFeedback?: {
+    impactOccurred?: (style: "light" | "medium" | "heavy") => void;
+    notificationOccurred?: (type: "error" | "success" | "warning") => void;
+  };
+}
+type TelegramWindow = Window & { Telegram?: { WebApp?: TelegramWebApp } };
+
 function useTelegram() {
-  const [tg, setTg] = useState<any>(null);
+  const [tg, setTg] = useState<TelegramWebApp | null>(null);
   useEffect(() => {
     const boot = () => {
-      const w = (window as any).Telegram?.WebApp;
+      const w = (window as TelegramWindow).Telegram?.WebApp;
       if (!w) return;
       try {
         w.ready();
@@ -61,7 +84,7 @@ function useTelegram() {
       }
       setTg(w);
     };
-    if ((window as any).Telegram?.WebApp) {
+    if ((window as TelegramWindow).Telegram?.WebApp) {
       boot();
       return;
     }
@@ -91,8 +114,8 @@ function MiniApp() {
       const cb = () => setOpenId(null);
       tg.BackButton.onClick(cb);
       return () => {
-        tg.BackButton.offClick(cb);
-        tg.BackButton.hide();
+        tg.BackButton?.offClick(cb);
+        tg.BackButton?.hide();
       };
     }
     tg.BackButton.hide();
@@ -216,7 +239,9 @@ function MiniApp() {
                     </span>
                   )}
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-tight">{m.title}</p>
+                <p className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-tight">
+                  {m.title}
+                </p>
                 <p className="text-[10px] text-white/45">
                   {[m.year, fmtSize(m.file_size)].filter(Boolean).join(" • ")}
                 </p>
@@ -255,12 +280,7 @@ function MiniApp() {
       </section>
 
       {openId !== null && (
-        <MovieSheet
-          id={openId}
-          fallbackBot={botUsername}
-          tg={tg}
-          onClose={() => setOpenId(null)}
-        />
+        <MovieSheet id={openId} fallbackBot={botUsername} tg={tg} onClose={() => setOpenId(null)} />
       )}
     </div>
   );
@@ -274,7 +294,7 @@ function MovieSheet({
 }: {
   id: number;
   fallbackBot: string;
-  tg: any;
+  tg: TelegramWebApp | null;
   onClose: () => void;
 }) {
   const [data, setData] = useState<{
@@ -288,7 +308,7 @@ function MovieSheet({
     setData(null);
     miniAppMovie({ data: { id } })
       .then((res) => {
-        if (alive) setData(res as any);
+        if (alive) setData(res);
       })
       .catch(() => alive && setData({ movie: null, versions: [], botUsername: fallbackBot }));
     return () => {
@@ -337,7 +357,12 @@ function MovieSheet({
             <div className="px-5 pt-4">
               <h3 className="text-xl font-bold leading-tight">{movie.title}</h3>
               <p className="mt-1 text-xs text-white/55">
-                {[movie.year, movie.language, movie.genres, movie.runtime ? `${movie.runtime} min` : null]
+                {[
+                  movie.year,
+                  movie.language,
+                  movie.genres,
+                  movie.runtime ? `${movie.runtime} min` : null,
+                ]
                   .filter(Boolean)
                   .join(" • ")}
               </p>

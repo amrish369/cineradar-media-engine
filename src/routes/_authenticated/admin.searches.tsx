@@ -12,9 +12,15 @@ export const Route = createFileRoute("/_authenticated/admin/searches")({
   head: () => ({
     meta: [
       { title: "CineRadar Search Report" },
-      { name: "description", content: "What users searched in the CineRadar bot and which searches found nothing." },
+      {
+        name: "description",
+        content: "What users searched in the CineRadar bot and which searches found nothing.",
+      },
       { property: "og:title", content: "CineRadar Search Report" },
-      { property: "og:description", content: "What users searched in the CineRadar bot and which searches found nothing." },
+      {
+        property: "og:description",
+        content: "What users searched in the CineRadar bot and which searches found nothing.",
+      },
     ],
   }),
   component: SearchesPage,
@@ -38,21 +44,27 @@ function SearchesPage() {
       <div>
         <h1 className="text-2xl md:text-3xl font-bold">Searches</h1>
         <p className="text-sm text-muted-foreground">
-          Users ne bot mein kya search kiya, aur kisme database se 0 result aaya — yahi movies demand mein hain jo abhi aapke paas nahi.
+          Users ne bot mein kya search kiya, aur kisme database se 0 result aaya — yahi movies
+          demand mein hain jo abhi aapke paas nahi.
         </p>
       </div>
 
       {data && !data.ready && (
         <Card className="p-4 text-sm border-amber-500/40 bg-amber-500/5">
-          Search report ke liye database migration <code>20261218010000_dashboard_insights.sql</code> abhi run nahi hua.
-          Supabase SQL editor mein run karein — uske baad ki searches yahan dikhne lagengi.
+          Search report ke liye database migration{" "}
+          <code>20261218010000_dashboard_insights.sql</code> abhi run nahi hua. Supabase SQL editor
+          mein run karein — uske baad ki searches yahan dikhne lagengi.
         </Card>
       )}
 
       {t && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <Mini label="Searches" value={t.searches} />
-          <Mini label="0 result" value={t.zeroSearches} sub={t.searches ? `${Math.round((t.zeroSearches / t.searches) * 100)}%` : undefined} />
+          <Mini
+            label="0 result"
+            value={t.zeroSearches}
+            sub={t.searches ? `${Math.round((t.zeroSearches / t.searches) * 100)}%` : undefined}
+          />
           <Mini label="Users" value={t.users} />
           <Mini label="Alag titles" value={t.uniqueQueries} />
         </div>
@@ -68,11 +80,24 @@ function SearchesPage() {
         <div className="flex gap-2">
           <div className="relative flex-1 md:w-60">
             <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Filter…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input
+              className="pl-8"
+              placeholder="Filter…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
-          <select className="h-9 rounded-md border bg-background px-2 text-sm" value={days}
-            onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
-            {DAYS.map((d) => <option key={d} value={d}>{d === 1 ? "Last 24 hours" : `Last ${d} days`}</option>)}
+          <select
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+            aria-label="Period"
+          >
+            {DAYS.map((d) => (
+              <option key={d} value={d}>
+                {d === 1 ? "Last 24 hours" : `Last ${d} days`}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -90,12 +115,28 @@ function SearchesPage() {
             </tr>
           </thead>
           <tbody>
-            {isLoading && <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">Loading…</td></tr>}
-            {error && <tr><td colSpan={6} className="p-6 text-center text-destructive">{(error as Error).message}</td></tr>}
+            {isLoading && (
+              <tr>
+                <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                  Loading…
+                </td>
+              </tr>
+            )}
+            {error && (
+              <tr>
+                <td colSpan={6} className="p-6 text-center text-destructive">
+                  {(error as Error).message}
+                </td>
+              </tr>
+            )}
             {data?.ready && data.rows.length === 0 && (
-              <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">
-                {mode === "zero" ? "Is period mein har search ka result mila. 🎉" : "Is period mein koi search nahi hui."}
-              </td></tr>
+              <tr>
+                <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                  {mode === "zero"
+                    ? "Is period mein har search ka result mila. 🎉"
+                    : "Is period mein koi search nahi hui."}
+                </td>
+              </tr>
             )}
             {(data?.rows ?? []).map((r, i) => (
               <tr key={r.key} className="border-t">
@@ -104,11 +145,19 @@ function SearchesPage() {
                 <td className="p-2 text-right font-bold">{r.users}</td>
                 <td className="p-2 text-right">{r.searches}</td>
                 <td className="p-2 text-right">
-                  {r.lastResultCount === 0
-                    ? <span className="text-xs rounded px-2 py-0.5 bg-red-500/10 text-red-600">0 · nahi mila</span>
-                    : <span className="text-xs rounded px-2 py-0.5 bg-green-500/10 text-green-600">{r.lastResultCount} files</span>}
+                  {r.lastResultCount === 0 ? (
+                    <span className="text-xs rounded px-2 py-0.5 bg-red-500/10 text-red-600">
+                      0 · nahi mila
+                    </span>
+                  ) : (
+                    <span className="text-xs rounded px-2 py-0.5 bg-green-500/10 text-green-600">
+                      {r.lastResultCount} files
+                    </span>
+                  )}
                 </td>
-                <td className="p-2 text-xs text-muted-foreground">{new Date(r.lastAt).toLocaleString()}</td>
+                <td className="p-2 text-xs text-muted-foreground">
+                  {new Date(r.lastAt).toLocaleString()}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -121,7 +170,10 @@ function SearchesPage() {
 function Mini({ label, value, sub }: { label: string; value: number; sub?: string }) {
   return (
     <Card className="p-3">
-      <div className="text-xl font-bold">{value.toLocaleString()} {sub && <span className="text-sm font-normal text-muted-foreground">{sub}</span>}</div>
+      <div className="text-xl font-bold">
+        {value.toLocaleString()}{" "}
+        {sub && <span className="text-sm font-normal text-muted-foreground">{sub}</span>}
+      </div>
       <div className="text-xs text-muted-foreground">{label}</div>
     </Card>
   );

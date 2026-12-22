@@ -38,7 +38,8 @@ export function parseCleanupJobs(raw: unknown): CleanupJob[] {
 /** A cleanup job is unhealthy if paused, its last run failed, or it hasn't run for 2+ days. */
 export function cleanupJobOk(job: CleanupJob, now = Date.now()): boolean {
   if (!job.active) return false;
-  if (job.last_status && job.last_status !== "succeeded" && job.last_status !== "running") return false;
+  if (job.last_status && job.last_status !== "succeeded" && job.last_status !== "running")
+    return false;
   if (!job.last_run) return false;
   return now - new Date(job.last_run).getTime() < 2 * 24 * 3600 * 1000;
 }

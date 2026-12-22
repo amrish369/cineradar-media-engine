@@ -1,3 +1,4 @@
+import type { Json } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   CHANNEL as ENV_CHANNEL,
@@ -12,20 +13,20 @@ export interface BotSettings {
   upload_mode: UploadMode;
   autodelete_status: boolean;
   autodelete_timer: number; // seconds
-  force_join_link: string | null;     // @username or https URL
-  main_group_link: string | null;     // https URL or @username
-  backup_group_link: string | null;   // https URL or @username
-  main_group_id: number | null;       // -100… chat id (needed when main link is a private invite)
-  backup_group_id: number | null;     // -100… chat id (needed when backup link is a private invite)
+  force_join_link: string | null; // @username or https URL
+  main_group_link: string | null; // https URL or @username
+  backup_group_link: string | null; // https URL or @username
+  main_group_id: number | null; // -100… chat id (needed when main link is a private invite)
+  backup_group_id: number | null; // -100… chat id (needed when backup link is a private invite)
   discussion_group_id: number | null; // -100… chat id for admin-approved TMDB discussion posts
   discussion_group_link: string | null; // https://t.me/… link used on the post's "join discussion" button
-  storage_channel_id: number;         // -100... channel id for movie file storage
-  auto_index: boolean;                // auto-index files posted in storage channel
-  public_site_url: string;            // base URL used for shareable movie links
-  admin_ids: number[];                // Telegram admin IDs added from dashboard
-  removed_admin_ids: number[];        // env admins removed from dashboard
-  promo_groups: JsonRow[];            // promotion force-join groups (Dashboard → Promotion)
-  known_chats: JsonRow[];             // groups/channels the bot was added to (dashboard picker)
+  storage_channel_id: number; // -100... channel id for movie file storage
+  auto_index: boolean; // auto-index files posted in storage channel
+  public_site_url: string; // base URL used for shareable movie links
+  admin_ids: number[]; // Telegram admin IDs added from dashboard
+  removed_admin_ids: number[]; // env admins removed from dashboard
+  promo_groups: JsonRow[]; // promotion force-join groups (Dashboard → Promotion)
+  known_chats: JsonRow[]; // groups/channels the bot was added to (dashboard picker)
 }
 
 const DEFAULTS: BotSettings = {
@@ -57,17 +58,13 @@ async function readAll(): Promise<BotSettings> {
     console.error("[settings] read", error.message);
     return { ...DEFAULTS };
   }
-  const merged: any = { ...DEFAULTS };
-  for (const row of data ?? []) {
-    try {
-      merged[(row as any).key] = (row as any).value;
-    } catch {}
-  }
+  const merged: Record<string, unknown> = { ...DEFAULTS };
+  for (const row of data ?? []) merged[row.key] = row.value;
   // back-fill from env so existing installs work before first /set*
   if (!merged.force_join_link) merged.force_join_link = ENV_CHANNEL();
   if (!merged.main_group_link) merged.main_group_link = linkFromHandle(ENV_CHANNEL());
   if (!merged.backup_group_link) merged.backup_group_link = linkFromHandle(ENV_BACKUP());
-  const toChatId = (v: any) => {
+  const toChatId = (v: unknown) => {
     const n = Number(v);
     return v !== null && v !== undefined && v !== "" && Number.isFinite(n) && n !== 0 ? n : null;
   };
@@ -77,13 +74,16 @@ async function readAll(): Promise<BotSettings> {
   if (typeof merged.discussion_group_link !== "string" || !merged.discussion_group_link.trim()) {
     merged.discussion_group_link = null;
   }
-  const toIds = (v: any) => (Array.isArray(v) ? v.map(Number).filter((n) => n > 0) : []);
-  merged.admin_ids = toIds(merged.admin_ids);
-  merged.removed_admin_ids = toIds(merged.removed_admin_ids);
+  const toIds = (v: unknown): number[] =>
+    Array.isArray(v) ? v.map(Number).filter((n) => n > 0) : [];
+  const adminIds = toIds(merged.admin_ids);
+  const removedAdminIds = toIds(merged.removed_admin_ids);
+  merged.admin_ids = adminIds;
+  merged.removed_admin_ids = removedAdminIds;
   if (!Array.isArray(merged.promo_groups)) merged.promo_groups = [];
   if (!Array.isArray(merged.known_chats)) merged.known_chats = [];
-  setDashboardAdmins(merged.admin_ids, merged.removed_admin_ids);
-  return merged as BotSettings;
+  setDashboardAdmins(adminIds, removedAdminIds);
+  return merged as unknown as BotSettings;
 }
 
 function linkFromHandle(h: string): string {
@@ -104,7 +104,10 @@ export async function setSetting<K extends keyof BotSettings>(
 ): Promise<void> {
   const { error } = await supabaseAdmin
     .from("bot_settings")
-    .upsert({ key, value: value as any, updated_at: new Date().toISOString() }, { onConflict: "key" });
+    .upsert(
+      { key, value: value as unknown as NonNullable<Json>, updated_at: new Date().toISOString() },
+      { onConflict: "key" },
+    );
   if (error) {
     console.error("[settings] write", key, error.message);
     throw error;

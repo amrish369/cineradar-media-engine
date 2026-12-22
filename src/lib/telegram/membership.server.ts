@@ -39,7 +39,7 @@ interface TgApi {
     chatId: string | number,
     userId: number,
   ) => Promise<{ status: string; is_member?: boolean }>;
-  sendChatAction: (chatId: number, action: any) => Promise<unknown>;
+  sendChatAction: (chatId: number, action: "typing") => Promise<unknown>;
 }
 
 /** Thrown by file delivery when the user is not (or no longer) in main + backup. */
@@ -168,14 +168,14 @@ async function liveGateStatus(
 
   const s = await getSettings();
   const [started, mainCheck, backupCheck, row] = await Promise.all([
-    rowP.then((r) => (opts.assumeStarted || (r as any)?.started ? true : hasStarted(api, userId))),
+    rowP.then((r) => (opts.assumeStarted || r?.started ? true : hasStarted(api, userId))),
     checkGroup(api, s.main_group_id, s.main_group_link, userId, "main"),
     checkGroup(api, s.backup_group_id, s.backup_group_link, userId, "backup"),
     rowP,
   ]);
   const main = passes(mainCheck);
   const backup = passes(backupCheck);
-  const channel = !!(row as any)?.channel_joined;
+  const channel = !!row?.channel_joined;
   const status = buildGateStatus(started, main, backup, channel);
   const unverified: Array<"main" | "backup"> = [];
   if (mainCheck === "unverifiable") unverified.push("main");
@@ -200,7 +200,7 @@ async function liveGateStatus(
           backup_joined: backup,
           last_checked: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-        } as any,
+        },
         { onConflict: "telegram_id" },
       )
       .then(({ error }) => {

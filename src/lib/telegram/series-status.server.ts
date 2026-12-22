@@ -56,37 +56,43 @@ export async function buildSeriesStatus<T extends MovieRow>(
   }
 
   const seasons = await Promise.all(
-    [...bySeason.entries()].slice(0, maxSeasons).map(async ([season, entries]): Promise<SeasonStatus> => {
-      const covered = coveredSeriesEpisodes(entries);
-      const combinedSeason = entries.some((entry) => entry.combined && entry.episode_start === null);
-      const base: SeasonStatus = {
-        season,
-        label: seasonLabel(season),
-        fileCount: entries.length,
-        taggedEpisodes: covered.length,
-        combinedSeason,
-        releasedEpisodes: null,
-        missingEpisodes: [],
-        upcomingEpisodes: 0,
-        nextAirDate: null,
-        status: season === null ? "untagged" : combinedSeason ? "complete" : "unknown",
-      };
-      if (season === null || !group.tmdb_id) return base;
+    [...bySeason.entries()]
+      .slice(0, maxSeasons)
+      .map(async ([season, entries]): Promise<SeasonStatus> => {
+        const covered = coveredSeriesEpisodes(entries);
+        const combinedSeason = entries.some(
+          (entry) => entry.combined && entry.episode_start === null,
+        );
+        const base: SeasonStatus = {
+          season,
+          label: seasonLabel(season),
+          fileCount: entries.length,
+          taggedEpisodes: covered.length,
+          combinedSeason,
+          releasedEpisodes: null,
+          missingEpisodes: [],
+          upcomingEpisodes: 0,
+          nextAirDate: null,
+          status: season === null ? "untagged" : combinedSeason ? "complete" : "unknown",
+        };
+        if (season === null || !group.tmdb_id) return base;
 
-      const info = await tmdbTvSeasonInfo(group.tmdb_id, season).catch(() => null);
-      if (!info?.episodeCount) return base;
+        const info = await tmdbTvSeasonInfo(group.tmdb_id, season).catch(() => null);
+        if (!info?.episodeCount) return base;
 
-      const released = info.episodeNumbers.filter((episode) => !info.upcomingEpisodeNumbers.includes(episode));
-      const missing = missingSeriesEpisodes(released, entries);
-      return {
-        ...base,
-        releasedEpisodes: released.length,
-        missingEpisodes: missing,
-        upcomingEpisodes: info.upcomingEpisodeNumbers.length,
-        nextAirDate: info.nextAirDate,
-        status: combinedSeason || missing.length === 0 ? "complete" : "partial",
-      };
-    }),
+        const released = info.episodeNumbers.filter(
+          (episode) => !info.upcomingEpisodeNumbers.includes(episode),
+        );
+        const missing = missingSeriesEpisodes(released, entries);
+        return {
+          ...base,
+          releasedEpisodes: released.length,
+          missingEpisodes: missing,
+          upcomingEpisodes: info.upcomingEpisodeNumbers.length,
+          nextAirDate: info.nextAirDate,
+          status: combinedSeason || missing.length === 0 ? "complete" : "partial",
+        };
+      }),
   );
 
   return {
@@ -100,7 +106,10 @@ export async function buildSeriesStatus<T extends MovieRow>(
 }
 
 /** Group candidate rows into series and build status for the top matches. */
-export async function seriesStatusForRows<T extends MovieRow>(rows: T[], maxGroups = 3): Promise<SeriesStatus[]> {
+export async function seriesStatusForRows<T extends MovieRow>(
+  rows: T[],
+  maxGroups = 3,
+): Promise<SeriesStatus[]> {
   const groups = groupSeriesCatalog(rows).slice(0, maxGroups);
   return Promise.all(groups.map((group) => buildSeriesStatus(group)));
 }

@@ -35,14 +35,17 @@ export default defineTool({
       .order("id", { ascending: false })
       .limit(cap);
     if (error) {
-      return { content: [{ type: "text", text: `Search failed: ${error.message}` }], isError: true };
+      return {
+        content: [{ type: "text", text: `Search failed: ${error.message}` }],
+        isError: true,
+      };
     }
     const rows = data ?? [];
     if (rows.length === 0) {
       return { content: [{ type: "text", text: `No movies found for "${query}".` }] };
     }
     const lines = rows.map(
-      (r: any) =>
+      (r) =>
         `• ${r.title}${r.year ? ` (${r.year})` : ""}${r.language ? ` [${r.language}]` : ""}${r.quality ? ` ${r.quality}` : ""}`,
     );
     return {

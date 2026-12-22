@@ -11,7 +11,7 @@ async function resolveToken(): Promise<string | null> {
     .eq("enabled", true)
     .limit(1)
     .maybeSingle();
-  return ((data as any)?.token as string) || process.env["BOT_TOKEN"] || null;
+  return (data?.token as string) || process.env["BOT_TOKEN"] || null;
 }
 
 export const Route = createFileRoute("/api/public/dl/$id")({
@@ -30,7 +30,7 @@ export const Route = createFileRoute("/api/public/dl/$id")({
 
         if (!movie) return new Response("Not found", { status: 404 });
 
-        const size = Number((movie as any).file_size ?? 0);
+        const size = Number(movie.file_size ?? 0);
         if (!size || size > SMALL_FILE_LIMIT) {
           return new Response(
             "File is too large for direct download. Use the Telegram download button on the movie page.",
@@ -42,9 +42,9 @@ export const Route = createFileRoute("/api/public/dl/$id")({
         if (!token) return new Response("Bot not configured", { status: 503 });
 
         const infoRes = await fetch(
-          `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent((movie as any).file_id)}`,
+          `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(movie.file_id)}`,
         );
-        const info = (await infoRes.json()) as any;
+        const info = await infoRes.json();
         if (!info?.ok || !info?.result?.file_path) {
           return new Response("File unavailable", { status: 502 });
         }
@@ -55,7 +55,9 @@ export const Route = createFileRoute("/api/public/dl/$id")({
         if (!fileRes.ok || !fileRes.body) return new Response("Download failed", { status: 502 });
 
         const ext = String(info.result.file_path).split(".").pop() || "bin";
-        const safeName = String((movie as any).title).replace(/[^\w\-. ]+/g, "_").slice(0, 80);
+        const safeName = String(movie.title)
+          .replace(/[^\w\-. ]+/g, "_")
+          .slice(0, 80);
 
         return new Response(fileRes.body, {
           status: 200,

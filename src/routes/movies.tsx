@@ -50,7 +50,8 @@ function MoviesPage() {
         <header className="space-y-2">
           <h1 className="text-3xl font-bold">Movie Library</h1>
           <p className="text-muted-foreground">
-            {total} files available — kisi bhi movie ka link share karo, download Telegram par instant.
+            {total} files available — kisi bhi movie ka link share karo, download Telegram par
+            instant.
           </p>
         </header>
 

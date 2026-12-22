@@ -1,3 +1,4 @@
+import type { Message } from "grammy/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getSettings } from "./settings.server";
 import { parseCaption, humanSize } from "./caption.server";
@@ -15,7 +16,12 @@ export interface IndexResult {
   size?: string | null;
 }
 
-function extractFile(msg: any): {
+/** The parts of a storage-channel post that indexing reads (real posts and forwarded copies). */
+export type ChannelPost = Pick<Message, "message_id" | "caption" | "video" | "document"> & {
+  chat?: { id: number };
+};
+
+function extractFile(msg: ChannelPost | null | undefined): {
   file_id: string;
   file_size: number | null;
   file_kind: "video" | "document";
@@ -51,7 +57,7 @@ function extractFile(msg: any): {
  * Only runs for the configured storage channel and when auto-index is ON.
  */
 export async function indexChannelPost(
-  msg: any,
+  msg: ChannelPost,
   isEdit = false,
   force = false,
 ): Promise<IndexResult> {
@@ -96,8 +102,7 @@ export async function indexChannelPost(
       .select("id")
       .eq("file_id", file.file_id)
       .maybeSingle();
-    if (byFile)
-      return { status: "skipped", reason: "file already indexed", id: (byFile as any).id };
+    if (byFile) return { status: "skipped", reason: "file already indexed", id: byFile.id };
   }
 
   // TMDB verification (best effort)
@@ -128,9 +133,9 @@ export async function indexChannelPost(
     overview: verified?.overview || null,
     genres: verified?.genres || null,
     aliases,
-  } as any);
+  });
 
-  const row: any = {
+  const row = {
     title,
     file_id: file.file_id,
     file_kind: file.file_kind,
@@ -156,7 +161,7 @@ export async function indexChannelPost(
   };
 
   // Existing row for this exact post → update it.
-  let targetId: number | null = (byMessage as any)?.id ?? null;
+  let targetId: number | null = byMessage?.id ?? null;
 
   if (targetId === null) {
     // Same title+year+quality already present → refresh instead of duplicating.
@@ -164,7 +169,7 @@ export async function indexChannelPost(
     q = year === null ? q.is("year", null) : q.eq("year", year);
     q = quality === null ? q.is("quality", null) : q.eq("quality", quality);
     const { data: sameTitle } = await q.limit(1).maybeSingle();
-    if (sameTitle) targetId = (sameTitle as any).id;
+    if (sameTitle) targetId = sameTitle.id;
   }
 
   if (targetId !== null) {
@@ -181,14 +186,14 @@ export async function indexChannelPost(
 
   const { data: inserted, error } = await supabaseAdmin
     .from("movies")
-    .insert(row as any)
+    .insert(row)
     .select("id")
     .single();
   if (error) return { status: "error", reason: error.message };
 
   return {
     status: "inserted",
-    id: (inserted as any).id,
+    id: inserted.id,
     title,
     quality: quality ?? null,
     size: humanSize(file.file_size),
@@ -202,5 +207,5 @@ export async function recentAutoIndexed(limit = 20) {
     .eq("auto_indexed", true)
     .order("id", { ascending: false })
     .limit(limit);
-  return (data ?? []).map((m: any) => ({ ...m, size: humanSize(m.file_size) }));
+  return (data ?? []).map((m) => ({ ...m, size: humanSize(m.file_size) }));
 }
