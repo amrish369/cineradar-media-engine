@@ -1539,6 +1539,18 @@ export function createBot(tokenOverride?: string, botId: number | null = null): 
     return res;
   });
 
+  // Group mein har reply us user ko tag kare jiski request hai (reply quote + naam mention).
+  bot.use(async (ctx, next) => {
+    const { mentionContextFor, tagGroupPayload } = await import("./group-mention");
+    const mc = mentionContextFor(ctx);
+    if (mc) {
+      ctx.api.config.use((prev, method, payload, signal) =>
+        prev(method, tagGroupPayload(method, payload, mc), signal),
+      );
+    }
+    await next();
+  });
+
   // Load settings first so dashboard-managed admin IDs apply to this update.
   bot.use(async (_ctx, next) => {
     try { await getSettings(); } catch {}
