@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { listUsers, setUserBan, exportUsersCSV, getGrowthStats, runGroupCampaign, removeDisconnectedUsers } from "@/lib/admin/admin.functions";
+import { listUsers, setUserBan, exportUsersCSV, getGrowthStats, getReferralStats, runGroupCampaign, removeDisconnectedUsers } from "@/lib/admin/admin.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,8 @@ function UsersPage() {
   const [busy, setBusy] = useState<null | "invite" | "remind">(null);
 
   const { data: g } = useQuery({ queryKey: ["admin", "growth"], queryFn: () => growth() });
+  const referrals = useServerFn(getReferralStats);
+  const { data: rf } = useQuery({ queryKey: ["admin", "referrals"], queryFn: () => referrals() });
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "users", search, offset],
@@ -113,6 +115,50 @@ function UsersPage() {
           Telegram bots kisi user ko zabardasti group me add nahi kar sakte — har user ko
           one-tap join invite DM jata hai, aur daily reminder sirf pending users ko (max 3 baar).
         </p>
+      </Card>
+
+      <Card className="p-4 space-y-3">
+        <h2 className="font-semibold">Referrals</h2>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+          <div><div className="text-xl font-bold">{rf?.totals.referred ?? "—"}</div><div className="text-xs text-muted-foreground">Invited users</div></div>
+          <div><div className="text-xl font-bold">{rf?.totals.referrers ?? "—"}</div><div className="text-xs text-muted-foreground">Inviters</div></div>
+          <div><div className="text-xl font-bold text-green-600">{rf?.totals.joined_group ?? "—"}</div><div className="text-xs text-muted-foreground">Joined main group</div></div>
+          <div><div className="text-xl font-bold">{rf?.totals.active ?? "—"}</div><div className="text-xs text-muted-foreground">Active (7 days)</div></div>
+          <div><div className="text-xl font-bold">{rf?.totals.conversion ?? 0}%</div><div className="text-xs text-muted-foreground">Join conversion</div></div>
+        </div>
+        {rf && rf.top.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left">
+                <tr>
+                  <th className="p-2">#</th>
+                  <th className="p-2">Inviter</th>
+                  <th className="p-2 text-right">Invited</th>
+                  <th className="p-2 text-right">Joined</th>
+                  <th className="p-2 text-right hidden md:table-cell">Active</th>
+                  <th className="p-2 text-right">Conv.</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rf.top.map((t, i) => (
+                  <tr key={t.referrer_id} className="border-t">
+                    <td className="p-2 text-muted-foreground">{i + 1}</td>
+                    <td className="p-2">
+                      <div className="font-medium">{t.first_name || "User"}{t.username ? <span className="text-muted-foreground font-normal"> @{t.username}</span> : null}</div>
+                      <div className="text-xs text-muted-foreground font-mono">{t.referrer_id}</div>
+                    </td>
+                    <td className="p-2 text-right">{t.referred}</td>
+                    <td className="p-2 text-right">{t.joined_group}</td>
+                    <td className="p-2 text-right hidden md:table-cell">{t.active}</td>
+                    <td className="p-2 text-right">{t.conversion}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">Abhi koi referral nahi. Users bot mein /refer bhejkar apna invite link le sakte hain.</p>
+        )}
       </Card>
 
       <div className="relative max-w-md">
