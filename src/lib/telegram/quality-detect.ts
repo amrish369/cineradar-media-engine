@@ -70,23 +70,6 @@ export function qualityFromName(name?: string | null): DetectedQuality | null {
   return null;
 }
 
-function efficientCodec(name?: string | null): boolean {
-  return /(x265|h\.?265|hevc|av1|10\s?bit)/i.test(name || "");
-}
-
-/** MB-per-minute limits: below the first → 480p, then 720p, 1080p, above the last → 4K. */
-const H264_LIMITS = [4.5, 10, 28];
-const HEVC_LIMITS = [2.6, 6, 20];
-
-export function qualityFromBitrate(mbPerMin: number, name?: string | null): DetectedQuality | null {
-  if (!Number.isFinite(mbPerMin) || mbPerMin <= 0) return null;
-  const [a, b, c] = efficientCodec(name) ? HEVC_LIMITS : H264_LIMITS;
-  if (mbPerMin < a) return "480p";
-  if (mbPerMin < b) return "720p";
-  if (mbPerMin < c) return "1080p";
-  return "4K";
-}
-
 /** Size table (upper limit in MB, inclusive) → quality. */
 export const SIZE_QUALITY_LIMITS_MB: ReadonlyArray<readonly [number, DetectedQuality]> = [
   [450, "360p"],
@@ -101,15 +84,6 @@ export function qualityFromSizeOnly(bytes?: number | null): DetectedQuality | nu
   const mb = bytes / (1024 * 1024);
   for (const [limit, quality] of SIZE_QUALITY_LIMITS_MB) if (mb <= limit) return quality;
   return "4K";
-}
-
-/** Minutes of video in the file: Telegram duration first, else TMDB runtime × episodes. */
-export function videoMinutes(e: QualityEvidence): number | null {
-  if (e.duration && e.duration > 60) return e.duration / 60;
-  const runtime = Number(e.runtimeMinutes) || 0;
-  if (e.combined && !(Number(e.episodes) > 0)) return null;
-  if (runtime > 0) return runtime * (e.isSeries ? Math.max(1, Number(e.episodes) || 1) : 1);
-  return null;
 }
 
 export function detectQuality(e: QualityEvidence): QualityDetection {

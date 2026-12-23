@@ -18,6 +18,7 @@ import {
   voteToast,
   type CatalogHit,
 } from "./discussion-post";
+import { readBotOrder, readBotSource } from "./bot/read-source.testing";
 
 const meta = {
   kind: "Movie" as const,
@@ -108,11 +109,15 @@ describe("discussion reactions", () => {
 
 describe("vote buttons reach the handler in the silent group", () => {
   it("guard routes dv: callbacks to handleDiscussionVote", async () => {
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+    const src = readBotSource();
     const guard = src.indexOf("isDiscussionChat(ctx.chat?.id, discussionId)");
     const vote = src.indexOf("handleDiscussionVote(ctx)");
+    expect(guard).toBeGreaterThan(0);
     expect(vote).toBeGreaterThan(guard);
-    expect(vote).toBeLessThan(src.indexOf('bot.on("callback_query:data"'));
+    const order = readBotOrder();
+    expect(order.indexOf("registerDiscussionGuard")).toBeGreaterThan(-1);
+    expect(order.indexOf("registerDiscussionGuard")).toBeLessThan(
+      order.indexOf("registerCallbackHandler"),
+    );
   });
 });

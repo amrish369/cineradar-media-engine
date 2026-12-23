@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   nextPromoRecord,
@@ -12,6 +11,7 @@ import {
   upsertKnownChat,
   validChatId,
 } from "./promo-join";
+import { readBotSource } from "./bot/read-source.testing";
 
 describe("promo force-join: settings parsing", () => {
   it("keeps valid groups, drops broken and duplicate ones", () => {
@@ -107,7 +107,7 @@ describe("promo force-join: stats and records", () => {
 });
 
 describe("promo force-join: bot wiring", () => {
-  const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+  const src = readBotSource();
   it("force-join set commands are removed (dashboard only)", () => {
     for (const c of ["setforcejoin", "removeforcejoin", "setmaingroup", "setbackupgroup"])
       expect(src).not.toContain(`bot.command("${c}"`);

@@ -7,6 +7,7 @@ import {
   passes,
   resolveGateTarget,
 } from "./membership";
+import { readBotSource } from "./bot/read-source.testing";
 
 describe("strict force-join: member status", () => {
   it("members, admins and owner pass", () => {
@@ -62,7 +63,7 @@ describe("strict force-join: errors never let the user through", () => {
 });
 
 describe("strict force-join: wiring", () => {
-  const bot = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+  const bot = readBotSource();
   const mem = readFileSync(new URL("./membership.server.ts", import.meta.url), "utf8");
   it("every file send checks the gate first", () => {
     const i = bot.indexOf("async function sendMovieFile(");

@@ -473,27 +473,6 @@ export async function endConvo(): Promise<void> {
 }
 
 // ── broadcast logs ──
-export async function insertBroadcastLog(row: {
-  total: number;
-  success: number;
-  failed: number;
-  blocked: number;
-  deleted: number;
-  time_ms: number;
-  admin_id: number | null;
-  message: string;
-}): Promise<number | null> {
-  const { data, error } = await supabaseAdmin
-    .from("broadcast_logs")
-    .insert(row)
-    .select("id")
-    .single();
-  if (error) {
-    console.error("[DB] broadcast_log", error.message);
-    return null;
-  }
-  return data?.id ?? null;
-}
 
 // ── daily TMDB poster dedupe ──
 export async function getSentTmdbIds(): Promise<Set<number>> {

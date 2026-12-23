@@ -9,7 +9,7 @@ import {
   reArchiveMovie,
   autoMatchTmdbBatch,
   redetectQualityAdmin,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/movies.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

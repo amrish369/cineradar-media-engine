@@ -175,16 +175,6 @@ const JUNK_TOKENS = [
   "channel",
 ];
 
-export function qualityFromSize(bytes: number | null | undefined): string | null {
-  if (!bytes || bytes <= 0) return null;
-  const mb = bytes / (1024 * 1024);
-  if (mb < 1) return null;
-  if (mb <= 800) return "480p";
-  if (mb <= 1331) return "720p";
-  if (mb <= 2560) return "1080p";
-  return "4K";
-}
-
 export function humanSize(bytes: number | null | undefined): string | null {
   if (!bytes || bytes <= 0) return null;
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;

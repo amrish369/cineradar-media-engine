@@ -2,16 +2,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { updateMovieAdmin, deleteMovieAdmin } from "@/lib/admin/movies.functions";
 import {
   getSeriesStatus,
   listSeriesCatalogAdmin,
-  updateMovieAdmin,
   fixSeriesCatalogBatch,
   listSeriesFixQueue,
   saveSeriesTitleFix,
   markSeriesFileAsMovie,
-  deleteMovieAdmin,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/series.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

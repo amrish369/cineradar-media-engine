@@ -4,11 +4,9 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   getDashboardStats,
   getDashboardInsights,
-  getHealthStatus,
-  getDbUsage,
-  runDbCleanup,
   listActivity,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/dashboard.functions";
+import { getHealthStatus, getDbUsage, runDbCleanup } from "@/lib/admin/health.functions";
 import { formatBytes } from "@/lib/telegram/broadcast";
 import { cleanupJobOk } from "@/lib/admin/cleanup";
 import { toast } from "sonner";

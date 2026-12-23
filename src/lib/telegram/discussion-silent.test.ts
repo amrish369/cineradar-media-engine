@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { allowedInDiscussionGroup, isDiscussionChat } from "./discussion-post";
+import { readBotOrder, readBotSource } from "./bot/read-source.testing";
 
 describe("discussion group silence", () => {
   it("matches only the configured discussion group", () => {
@@ -25,21 +25,25 @@ describe("discussion group silence", () => {
   });
 
   it("guard runs before auto-delete, ban, force-join, commands and welcome handlers", () => {
-    const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
-    const guard = src.indexOf("isDiscussionChat(ctx.chat?.id, discussionId)");
-    expect(guard).toBeGreaterThan(0);
+    expect(readBotSource()).toContain("isDiscussionChat(ctx.chat?.id, discussionId)");
+    const order = readBotOrder();
+    const guard = order.indexOf("registerDiscussionGuard");
+    expect(guard).toBeGreaterThan(-1);
     for (const later of [
-      "// Incoming messages (user + admin, private + group) bhi delete queue me.",
-      'await ctx.reply("🚫 You are banned.")',
-      "pehle ye poora karo",
-      'bot.command("start"',
-      'bot.on("message:new_chat_members"',
-      'bot.on("my_chat_member"',
-      'bot.on("message", async',
-      'bot.on("callback_query:data"',
+      "registerAutoDeleteIncoming",
+      "registerAccessGate",
+      "registerStartCommand",
+      "registerGroupEvents",
+      "registerMessageHandler",
+      "registerCallbackHandler",
     ]) {
-      const at = src.indexOf(later);
-      expect(at, later).toBeGreaterThan(guard);
+      expect(order.indexOf(later), later).toBeGreaterThan(guard);
     }
+    // Everything a user can trigger is registered after the guard; only passive steps come before.
+    expect(order.slice(0, guard)).toEqual([
+      "registerAutoDeleteOutgoing",
+      "registerGroupMention",
+      "registerSettingsLoader",
+    ]);
   });
 });

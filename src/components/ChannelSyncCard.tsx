@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { getChannelScan, runChannelScanBatch } from "@/lib/admin/admin.functions";
+import { getChannelScan, runChannelScanBatch } from "@/lib/admin/storage.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

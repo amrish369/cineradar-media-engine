@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import {
   filesForLanguage,
   filesForQuality,
@@ -20,6 +19,7 @@ import {
   movieFileButtonStyle,
   movieFileDetail,
 } from "./movie-catalog";
+import { readBotSource } from "./bot/read-source.testing";
 
 let id = 0;
 const row = (p: Partial<MovieCatalogRow>): MovieCatalogRow => ({
@@ -138,7 +138,7 @@ describe("movie grouping", () => {
 });
 
 describe("bot wiring", () => {
-  const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+  const src = readBotSource();
   it("search results show every file as a direct button; quality requests still route via mg/mrq", () => {
     expect(src).toContain("const groups = groupMovieFiles(ranked);");
     expect(src).toContain("const items = flattenMovieFiles(groups);");
@@ -152,8 +152,8 @@ describe("bot wiring", () => {
     );
   });
   it("files from the grouped view still go through the normal delivery (force-join checked)", () => {
-    expect(src).toContain("if (single) return deliverMovieById(single.id);");
-    expect(src).toContain('return deliverMovieById(Number(data.slice("send_".length)));');
+    expect(src).toContain("if (single) return deliverMovieById(ctx, single.id);");
+    expect(src).toContain('return deliverMovieById(ctx, Number(data.slice("send_".length)));');
   });
 });
 
@@ -227,7 +227,7 @@ describe("quality requests", () => {
     expect(parseQualityRequest(qualityRequestTitle("Kalki", null, "4K")).quality).toBe("4K");
   });
   it("auto-delivery, verify and admin Fulfil all check the requested quality", () => {
-    const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+    const src = readBotSource();
     expect(src.match(/fileMatchesRequestedQuality\(/g)?.length).toBeGreaterThanOrEqual(3);
     expect(src).toContain("findPendingRequest(uid, title)");
   });

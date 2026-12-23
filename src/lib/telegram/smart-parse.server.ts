@@ -619,13 +619,6 @@ export function chooseSeriesDeliveryEntries<T extends SeriesCatalogRow>(
   return best ? [best] : [];
 }
 
-function fmtSize(bytes?: number | null): string | null {
-  if (!bytes || bytes <= 0) return null;
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
-  return `${(bytes / 1024).toFixed(0)} KB`;
-}
-
 /** Compact tag for buttons / storage captions, e.g. "S01E01-E04 Combined". */
 export function seriesTag(m: CaptionSource): string | null {
   const season = m.season ?? null;
@@ -663,47 +656,6 @@ export function withSeriesTag(baseTitle: string, source: string | null | undefin
   if (!tag) return baseTitle;
   if (baseTitle.toLowerCase().includes(tag.toLowerCase())) return baseTitle;
   return `${baseTitle} ${tag}`;
-}
-
-/** Human label for the season/episode part, e.g. "Season 1 · Episode 01-08 (Combined)". */
-export function episodeLabel(m: CaptionSource): string | null {
-  const season = m.season ?? null;
-  const epS = m.episode_start ?? null;
-  const epE = m.episode_end ?? null;
-  if (m.content_kind !== "series" && !season && !epS) return null;
-  if (!season && !epS) return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const parts: string[] = [];
-  if (season) parts.push(`Season ${season}`);
-  if (epS && epE && epE > epS) parts.push(`Episode ${pad(epS)}-${pad(epE)}`);
-  else if (epS) parts.push(`Episode ${pad(epS)}`);
-  else parts.push("Complete");
-  let s = parts.join(" · ");
-  if (m.is_combined && epS) s += ` (Combined)`;
-  return s;
-}
-
-/**
- * User-facing caption built purely from cleaned metadata.
- * Never contains db ids, links, handles or promotional text.
- */
-export function buildUserCaption(
-  m: CaptionSource,
-  opts: { escape?: (s: string) => string; footer?: string | null } = {},
-): string {
-  const esc = opts.escape ?? ((x: string) => x);
-  const lines: string[] = [];
-  lines.push(`🎬 ${esc(m.title)}${m.year ? ` (${m.year})` : ""}`);
-  const ep = episodeLabel(m);
-  if (ep) lines.push(`📺 ${esc(ep)}`);
-  const bits = [
-    m.language ? `🌐 ${esc(m.language)}` : null,
-    m.quality ? `🎞️ ${esc(m.quality)}` : null,
-    fmtSize(m.file_size) ? `💾 ${fmtSize(m.file_size)}` : null,
-  ].filter(Boolean);
-  if (bits.length) lines.push(bits.join(" | "));
-  if (opts.footer) lines.push("", opts.footer);
-  return lines.join("\n");
 }
 
 // ── Catalog repair ─────────────────────────────────────────────

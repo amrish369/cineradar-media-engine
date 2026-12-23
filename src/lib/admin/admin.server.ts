@@ -1,12 +1,6 @@
 import type { Json } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
-export async function isEmailAllowed(email: string | null | undefined): Promise<boolean> {
-  // Dashboard is locked to the owner account only; the allowlist table no longer grants access.
-  const { isOwnerEmail } = await import("./owner");
-  return isOwnerEmail(email);
-}
-
 export async function logActivity(
   email: string | null,
   action: string,

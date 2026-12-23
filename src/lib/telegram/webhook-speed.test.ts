@@ -44,6 +44,7 @@ import {
   TOKEN_CACHE_MS,
 } from "./webhook-cache.server";
 import { getUserGateStatus, invalidateGate } from "./membership.server";
+import { readBotSource } from "./bot/read-source.testing";
 
 describe("deferred background work", () => {
   it("starts immediately, doesn't block, and flush waits for it", async () => {
@@ -142,7 +143,7 @@ describe("force-join stays live", () => {
 });
 
 describe("hot path wiring", () => {
-  const bot = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+  const bot = readBotSource();
   const route = readFileSync(
     new URL("../../routes/api/public/telegram/webhook.$botId.ts", import.meta.url),
     "utf8",

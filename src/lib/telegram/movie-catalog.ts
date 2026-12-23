@@ -300,10 +300,6 @@ export function movieFranchiseParts(title: string): {
   return { base: title.trim(), part: 1, numbered: false };
 }
 
-export function franchiseKey(title: string): string {
-  return normalizeSeriesName(movieFranchiseParts(title).base);
-}
-
 /** A search/catalog entry: one movie, or a franchise holding several movies (indexes into groups). */
 export type MovieEntry =
   | { kind: "movie"; group: number }

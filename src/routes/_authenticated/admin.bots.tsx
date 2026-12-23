@@ -13,7 +13,7 @@ import {
   registerBotWebhook,
   deleteBotWebhook,
   registerBotCommands,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/bots.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
