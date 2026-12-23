@@ -7,7 +7,7 @@ import {
   updateBotSettings,
   drainDeleteQueue,
   manageBotAdmin,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/settings.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

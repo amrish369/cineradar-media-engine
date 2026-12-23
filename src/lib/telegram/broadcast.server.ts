@@ -117,8 +117,6 @@ async function loadJob(id: number): Promise<BroadcastJob | null> {
   return { ...(job as BroadcastJob), bots: (bots ?? []) as BroadcastBotProgress[] };
 }
 
-export const getBroadcastJob = loadJob;
-
 export async function getRunningBroadcast(): Promise<BroadcastJob | null> {
   const { data } = await db()
     .from("broadcast_jobs")
@@ -537,10 +535,4 @@ export async function piggybackBroadcast(batchSize = 8): Promise<void> {
 /** A new broadcast was just created in this isolate: let piggyback pick it up at once. */
 export function wakePiggyback(): void {
   noJobUntil = 0;
-}
-
-/** Hook entry: advance whichever broadcast is running. */
-export async function runPendingBroadcasts(): Promise<void> {
-  const job = await getRunningBroadcast();
-  if (job) await processBroadcastBatch(job.id);
 }

@@ -6,7 +6,7 @@ import {
   listRequestGroups,
   searchFilesForRequest,
   sendFileToRequesters,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/requests.functions";
 import {
   filterGroups,
   groupLabel,

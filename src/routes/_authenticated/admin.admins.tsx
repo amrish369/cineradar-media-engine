@@ -1,14 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
-import { addAdminByEmail, listAdmins, removeAdminByEmail } from "@/lib/admin/admin.functions";
+import { listAdmins, removeAdminByEmail } from "@/lib/admin/admins.functions";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { OWNER_EMAIL } from "@/lib/admin/owner";
-import { Plus, Shield, Trash2 } from "lucide-react";
+import { Shield, Trash2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin/admins")({
   head: () => ({
@@ -33,31 +31,9 @@ export const Route = createFileRoute("/_authenticated/admin/admins")({
 function AdminsPage() {
   const qc = useQueryClient();
   const list = useServerFn(listAdmins);
-  const add = useServerFn(addAdminByEmail);
   const remove = useServerFn(removeAdminByEmail);
   const { data, isLoading } = useQuery({ queryKey: ["admin", "admins"], queryFn: () => list() });
   const rows = data?.rows ?? [];
-  const [email, setEmail] = useState("");
-
-  const onAdd = async () => {
-    const value = email.trim();
-    if (!value) {
-      toast.error("Email required");
-      return;
-    }
-    try {
-      const res = await add({ data: { email: value } });
-      if (res?.added === false) {
-        toast.info(`Already admin: ${value.toLowerCase()}`);
-      } else {
-        toast.success(`Added ${value.toLowerCase()}`);
-      }
-      setEmail("");
-      qc.invalidateQueries({ queryKey: ["admin", "admins"] });
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
 
   const onRemove = async (targetEmail: string) => {
     if (!confirm(`Remove admin access for ${targetEmail}?`)) return;

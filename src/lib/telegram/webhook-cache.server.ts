@@ -36,11 +36,6 @@ export async function cachedBotTokenRow(
   return value;
 }
 
-export function forgetBotTokenRow(botId?: number): void {
-  if (botId === undefined) tokenRows.clear();
-  else tokenRows.delete(botId);
-}
-
 export async function cachedWebhookSecret(token: string): Promise<string> {
   const hit = secrets.get(token);
   if (hit) return hit;

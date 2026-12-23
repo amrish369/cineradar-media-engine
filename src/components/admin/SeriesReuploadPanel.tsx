@@ -6,7 +6,7 @@ import {
   scanSeriesReuploads,
   finalizeSeriesReupload,
   cancelSeriesReupload,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/series-reupload.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";

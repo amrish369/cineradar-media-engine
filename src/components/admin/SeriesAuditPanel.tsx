@@ -12,7 +12,7 @@ import {
   removeInvalidSeriesRecords,
   listMovieBackupBatches,
   rollbackMovieBackup,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/series-audit.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

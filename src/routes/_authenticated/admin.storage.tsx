@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getStorageHealth, getAutoIndexInfo, setAutoIndex } from "@/lib/admin/admin.functions";
+import { getStorageHealth, getAutoIndexInfo, setAutoIndex } from "@/lib/admin/storage.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";

@@ -7,6 +7,7 @@ import {
   qualityFromName,
   qualityFromResolution,
 } from "./quality-detect";
+import { readBotSource } from "./bot/read-source.testing";
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -81,7 +82,7 @@ describe("helpers", () => {
 });
 
 describe("wiring", () => {
-  const bot = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+  const bot = readBotSource();
   const idx = readFileSync(new URL("./autoindex.server.ts", import.meta.url), "utf8");
   it("admin upload passes Telegram width/height/duration and redoes estimates with TMDB runtime", () => {
     expect(bot).toContain("width: msg.video?.width ?? null");

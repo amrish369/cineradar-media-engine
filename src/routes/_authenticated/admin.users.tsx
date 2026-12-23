@@ -3,14 +3,16 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  listUsers,
-  setUserBan,
-  exportUsersCSV,
   getGrowthStats,
   getReferralStats,
   runGroupCampaign,
+} from "@/lib/admin/dashboard.functions";
+import {
+  listUsers,
+  setUserBan,
+  exportUsersCSV,
   removeDisconnectedUsers,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/users.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

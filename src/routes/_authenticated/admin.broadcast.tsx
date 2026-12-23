@@ -7,7 +7,7 @@ import {
   getBroadcastBotStats,
   runBroadcastBatch,
   startBroadcast,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/broadcast.functions";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";

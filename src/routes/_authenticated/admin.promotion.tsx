@@ -10,7 +10,7 @@ import {
   resetPromoStats,
   checkPromoGroup,
   listPromoUsers,
-} from "@/lib/admin/admin.functions";
+} from "@/lib/admin/promotion.functions";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

@@ -17,13 +17,6 @@ export interface MiniMovie {
   type: string | null;
 }
 
-export interface MiniSeriesFile extends MiniMovie {
-  season: number | null;
-  episode_start: number | null;
-  episode_end: number | null;
-  combined: boolean;
-}
-
 export interface MiniSeriesCard {
   id: number;
   title: string;
@@ -34,10 +27,6 @@ export interface MiniSeriesCard {
   tmdb_id: number | null;
   file_count: number;
   seasons: number[];
-}
-
-export interface MiniSeriesDetail extends MiniSeriesCard {
-  files: MiniSeriesFile[];
 }
 
 const COLS =
@@ -213,68 +202,4 @@ export const miniAppMovie = createServerFn({ method: "GET" })
       versions: (siblings as MiniMovie[]) ?? [],
       botUsername: await activeBotUsername(),
     };
-  });
-
-export const miniAppSeries = createServerFn({ method: "GET" })
-  .inputValidator((d: { id: number }) => ({ id: Number(d?.id) }))
-  .handler(async ({ data }) => {
-    if (!Number.isSafeInteger(data.id) || data.id <= 0)
-      return { series: null as MiniSeriesDetail | null };
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { groupSeriesCatalog, parseSeriesCatalogFile } =
-      await import("./telegram/smart-parse.server");
-    const { data: anchorData } = await supabaseAdmin
-      .from("movies")
-      .select(COLS)
-      .eq("id", data.id)
-      .maybeSingle();
-    const anchor = (anchorData as MiniMovie) ?? null;
-    const parsedAnchor = anchor ? parseSeriesCatalogFile(anchor) : null;
-    if (!anchor || !parsedAnchor) return { series: null as MiniSeriesDetail | null };
-
-    const escapedTitle = parsedAnchor.title.replace(/[\\%_]/g, "\\$&");
-    const { data: matches } = await supabaseAdmin
-      .from("movies")
-      .select(COLS)
-      .ilike("title", `%${escapedTitle}%`)
-      .order("id", { ascending: false })
-      .limit(1000);
-    const rows = ((matches as MiniMovie[]) ?? []).some((movie) => movie.id === anchor.id)
-      ? (matches as MiniMovie[])
-      : [...((matches as MiniMovie[]) ?? []), anchor];
-    const group = groupSeriesCatalog(rows).find((candidate) =>
-      candidate.files.some((entry) => entry.row.id === anchor.id),
-    );
-    if (!group) return { series: null as MiniSeriesDetail | null };
-
-    const representative = group.files.find((entry) => entry.row.poster_url) ?? group.files[0];
-    if (!representative) return { series: null as MiniSeriesDetail | null };
-    await fillPosters([representative.row]);
-
-    const series: MiniSeriesDetail = {
-      id: anchor.id,
-      title: group.title,
-      year: group.year,
-      poster_url: representative.row.poster_url,
-      backdrop_url: representative.row.backdrop_url,
-      overview: representative.row.overview,
-      tmdb_id: group.tmdb_id,
-      file_count: group.files.length,
-      seasons: [
-        ...new Set(
-          group.files
-            .map((entry) => entry.season)
-            .filter((season): season is number => season !== null),
-        ),
-      ].sort((a, b) => a - b),
-      files: group.files.map((entry): MiniSeriesFile => ({
-        ...entry.row,
-        season: entry.season,
-        episode_start: entry.episode_start,
-        episode_end: entry.episode_end,
-        combined: entry.combined,
-      })),
-    };
-    return { series };
   });

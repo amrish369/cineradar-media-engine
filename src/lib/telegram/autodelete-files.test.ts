@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readBotSource } from "./bot/read-source.testing";
 
 // Auto-delete rules:
 //  - normal downloads (search / season "send all") ARE auto-deleted
 //  - request auto-deliveries, admin→user messages, admin request details and
 //    promotions are wrapped in keepMsg() so they are NEVER auto-deleted
 //  - broadcasts are sent via raw fetch, outside the grammY transformer
-const src = readFileSync(new URL("./bot.server.ts", import.meta.url), "utf8");
+const src = readBotSource();
 const block = (start: string, len = 2500) => {
   const i = src.indexOf(start);
   expect(i, start).toBeGreaterThan(-1);
@@ -15,7 +16,7 @@ const block = (start: string, len = 2500) => {
 
 describe("auto-delete: files that must be deleted", () => {
   it("normal search download (send_) is not kept", () => {
-    const b = block('if (data.startsWith("send_"))', 3000);
+    const b = block("async function deliverMovieById", 3000);
     expect(b).not.toMatch(/keepMsg\([^)]*\)\s*=>\s*sendMovieFile/);
   });
   it("season send-all is not kept", () => {
@@ -39,7 +40,7 @@ describe("auto-delete: messages that must stay", () => {
     expect(block("async function deliverUserPendingRequests")).toMatch(
       /keepMsg\(userId, \(\) =>\s*sendMovieFile/,
     );
-    const rdi = block('if (data.startsWith("rdi_"))');
+    const rdi = block("async function handleRequestFulfill", 3500);
     expect(rdi).toMatch(/keepMsg\(req\.user_id, \(\) =>\s*sendMovieFile/);
     expect(rdi).toMatch(/keepMsg\(req\.user_id, \(\) =>\s*ctx\.api\.sendMessage/);
   });
@@ -47,7 +48,7 @@ describe("auto-delete: messages that must stay", () => {
     expect(block('bot.command("dm"')).toContain("keepMsg(targetId");
     expect(block('bot.command("convo"')).toContain("keepMsg(targetId");
     expect(block('bot.command("reply"')).toContain("keepMsg(req.user_id");
-    expect(block('if (data.startsWith("req_reply_"))')).toContain("keepMsg(targetId");
+    expect(block("async function handleRequestReply")).toContain("keepMsg(targetId");
     expect(src).toContain("keepMsg(active.target_user_id");
   });
   it("request details for admins are kept", () => {
