@@ -3,6 +3,8 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { tmdbVerify } from "@/lib/telegram/tmdb.server";
 import { buildSearchText, generateAliases } from "@/lib/telegram/search.server";
 import { cleanTitle } from "@/lib/public-movies.server";
+import { isFreshUpload } from "@/lib/telegram/new-title-post";
+import { announceNewTitle } from "@/lib/telegram/new-title-post.server";
 import { verifyHookSecret } from "@/lib/telegram/hook-auth.server";
 
 export const Route = createFileRoute("/api/public/hooks/tmdb-backfill")({
@@ -60,6 +62,7 @@ export const Route = createFileRoute("/api/public/hooks/tmdb-backfill")({
             })
             .eq("id", m.id);
           ok++;
+          if (isFreshUpload(m.created_at)) await announceNewTitle(m.id);
         }
         return new Response(JSON.stringify({ processed: rows?.length ?? 0, ok, skipped }), {
           headers: { "content-type": "application/json" },

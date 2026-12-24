@@ -139,7 +139,8 @@ function DiscussionPage() {
         <p className="text-sm text-muted-foreground mt-1">
           Movie ya web series chuno, TMDB se poster, cast, Hinglish description aur hashtags ka
           draft banega. Post ke saath trailer, 🔥/👍/👎 reactions aur availability status apne aap
-          lagega. Aap approve karoge tabhi group mein jayega.
+          lagega. Yahan ke post aap approve karoge tabhi group mein jayenge. Nayi verified movie /
+          series upload hone par uska ek update apne aap jata hai.
         </p>
       </div>
 

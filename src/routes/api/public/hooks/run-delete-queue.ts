@@ -121,18 +121,35 @@ async function scanTick() {
   }
 }
 
+async function newTitleTick() {
+  try {
+    const { retryNewTitlePosts } = await import("@/lib/telegram/new-title-post.server");
+    return await retryNewTitlePosts();
+  } catch (e) {
+    return { new_title_error: (e as Error).message };
+  }
+}
+
 export const Route = createFileRoute("/api/public/hooks/run-delete-queue")({
   server: {
     handlers: {
       POST: async ({ request }) => {
         const unauth = verifyHookSecret(request);
         if (unauth) return unauth;
-        return Response.json({ ...(await runOnce()), ...(await scanTick()) });
+        return Response.json({
+          ...(await runOnce()),
+          ...(await scanTick()),
+          ...(await newTitleTick()),
+        });
       },
       GET: async ({ request }) => {
         const unauth = verifyHookSecret(request);
         if (unauth) return unauth;
-        return Response.json({ ...(await runOnce()), ...(await scanTick()) });
+        return Response.json({
+          ...(await runOnce()),
+          ...(await scanTick()),
+          ...(await newTitleTick()),
+        });
       },
     },
   },

@@ -1,9 +1,12 @@
 import { Bot, InlineKeyboard } from "grammy";
 import { sendJoinAllInDm } from "@/lib/telegram/bot/access/join-prompts.server";
 import { sendMovieFile } from "@/lib/telegram/bot/delivery/send-file.server";
+import { renderSearchResults } from "@/lib/telegram/bot/search/results.server";
 import { meName, withBackupKb, miniAppKb } from "@/lib/telegram/bot/shared/links.server";
 import { escapeMarkdown } from "@/lib/telegram/bot/shared/text.server";
 import { trackUser, fetchMovieById } from "@/lib/telegram/db.server";
+import { parseTitleStart, plainTitle } from "@/lib/telegram/new-title-post";
+import { fetchTitleFiles } from "@/lib/telegram/new-title-post.server";
 
 export function registerStartCommand(bot: Bot, botId: number | null) {
   bot.command("start", async (ctx) => {
@@ -59,6 +62,15 @@ export function registerStartCommand(bot: Bot, botId: number | null) {
         return;
       }
       await ctx.reply("❌ Ye movie ab database me nahi hai.").catch(() => {});
+      return;
+    }
+
+    // Deep-link: "Get File" on a new-title post in the discussion group → all files of that title
+    const title = parseTitleStart(startParam);
+    if (title) {
+      const files = await fetchTitleFiles(title.kind, title.tmdbId).catch(() => []);
+      if (files[0]) await renderSearchResults(ctx, plainTitle(title.kind, files[0].title), files);
+      else await ctx.reply("❌ Ye title ab database me nahi hai.").catch(() => {});
       return;
     }
 

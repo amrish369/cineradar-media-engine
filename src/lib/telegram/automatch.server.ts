@@ -1,6 +1,7 @@
 // Bulk TMDB auto-match for unverified files. Only metadata columns are updated;
 // file_id / storage message fields are never touched.
 import { parseSmart } from "./smart-parse.server";
+import { isFreshUpload } from "./new-title-post";
 import {
   tmdbSearchOptions,
   tmdbDetailById,
@@ -54,9 +55,10 @@ export function isConfidentMatch(
 
 export async function autoMatchBatch(afterId: number, batch: number) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { announceNewTitle } = await import("./new-title-post.server");
   const { data: rows, error } = await supabaseAdmin
     .from("movies")
-    .select("id,title,year,type")
+    .select("id,title,year,type,created_at")
     .or("tmdb_verified.is.null,tmdb_verified.eq.false")
     .gt("id", afterId)
     .order("id", { ascending: true })
@@ -106,6 +108,7 @@ export async function autoMatchBatch(afterId: number, batch: number) {
         continue;
       }
       matched++;
+      if (isFreshUpload(r.created_at)) await announceNewTitle(r.id);
       if (samples.length < 3)
         samples.push(`${r.title} → ${det.title}${det.year ? ` (${det.year})` : ""}`);
     } catch {
