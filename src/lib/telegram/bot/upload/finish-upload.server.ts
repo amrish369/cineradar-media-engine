@@ -8,6 +8,8 @@ import {
   insertMovie,
   storePayload,
 } from "@/lib/telegram/db.server";
+import { defer } from "@/lib/telegram/deferred";
+import { announceNewTitle } from "@/lib/telegram/new-title-post.server";
 import {
   type QualityDetection,
   detectUploadQuality,
@@ -126,6 +128,9 @@ export async function finishUpload(ctx: Context, pend: PendingUpload, adminId: n
     inserted.storage_chat_id = archived.chat_id;
     inserted.storage_message_id = archived.message_id;
   }
+
+  // New movie / series: one post in the discussion group (more files only edit it).
+  if (verified) defer("newTitlePost", () => announceNewTitle(inserted.id));
 
   const sizeLabel = fmtSize(pend.file_size);
   const caption =

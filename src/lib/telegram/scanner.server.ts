@@ -3,6 +3,7 @@ import type { Json } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getSettings } from "./settings.server";
 import { indexChannelPost, type IndexResult } from "./autoindex.server";
+import { markScannedFile } from "./new-title-post.server";
 
 export interface ScanProgress {
   from: number;
@@ -118,7 +119,10 @@ export async function runScanBatch(
       try {
         const msg = { ...fwd, chat: { id: storage }, message_id: mid };
         const r = await Promise.race([
-          indexChannelPost(msg, false, true),
+          indexChannelPost(msg, false, true).then(async (res) => {
+            if (res.status === "inserted" && res.id) await markScannedFile(res.id);
+            return res;
+          }),
           new Promise<Pick<IndexResult, "status">>((res) =>
             setTimeout(() => res({ status: "error" }), 6000),
           ),

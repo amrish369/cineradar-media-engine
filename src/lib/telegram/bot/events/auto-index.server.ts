@@ -4,6 +4,8 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { onSeriesFileIndexed } from "@/lib/telegram/bot/delivery/pending-requests.server";
 import { PRIMARY_ADMIN } from "@/lib/telegram/config.server";
 import { fetchMovieById } from "@/lib/telegram/db.server";
+import { defer } from "@/lib/telegram/deferred";
+import { announceNewTitle } from "@/lib/telegram/new-title-post.server";
 
 export function registerAutoIndex(bot: Bot) {
   // ── Auto-index: storage channel me post hui har file khud DB me ─────
@@ -17,6 +19,8 @@ export function registerAutoIndex(bot: Bot) {
       } else {
         console.log(`[autoindex] ${r.status} #${r.id} ${r.title}`);
         if (r.id) {
+          const id = r.id;
+          defer("newTitlePost", () => announceNewTitle(id));
           const saved = await fetchMovieById(r.id).catch(() => null);
           if (saved) await onSeriesFileIndexed(bot.api, saved);
         }

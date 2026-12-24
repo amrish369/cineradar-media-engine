@@ -2,6 +2,8 @@ import { autoDeliverPending } from "@/lib/telegram/bot/delivery/pending-requests
 import type { CallbackCtx } from "@/lib/telegram/bot/types.server";
 import { isAdmin } from "@/lib/telegram/config.server";
 import { consumePayload, fetchMovieById, updateMovie } from "@/lib/telegram/db.server";
+import { defer } from "@/lib/telegram/deferred";
+import { announceNewTitle } from "@/lib/telegram/new-title-post.server";
 import { generateAliases, buildSearchText } from "@/lib/telegram/search.server";
 import { withSeriesTag } from "@/lib/telegram/smart-parse.server";
 import { tmdbTvDetailById, tmdbDetailById } from "@/lib/telegram/tmdb.server";
@@ -45,6 +47,7 @@ export async function handleTmdbFix(ctx: CallbackCtx) {
     tmdb_verified: true,
   });
   if (!fixed) return ctx.answerCallbackQuery({ text: `❌ ${error}`, show_alert: true });
+  defer("newTitlePost", () => announceNewTitle(fixed.id));
   await ctx.answerCallbackQuery({ text: "✅ TMDB se fix ho gaya" });
   await ctx
     .editMessageText(`✅ Fixed: ${fixed.title} (${fixed.year || "?"}) — ID ${fixed.id}`)
