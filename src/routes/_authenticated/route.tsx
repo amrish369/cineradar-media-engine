@@ -27,6 +27,7 @@ import {
   MessagesSquare,
   Megaphone,
   Search as SearchIcon,
+  DoorOpen,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -116,6 +117,7 @@ function Layout() {
     { to: "/admin/broadcast", label: "Broadcast", icon: Send },
     { to: "/admin/discussion", label: "Discussion", icon: MessagesSquare },
     { to: "/admin/promotion", label: "Promotion", icon: Megaphone },
+    { to: "/admin/join-exit", label: "Join & Exit", icon: DoorOpen },
     { to: "/admin/bots", label: "Bots", icon: BotIcon },
     { to: "/admin/storage", label: "Storage", icon: HardDrive },
     { to: "/admin/settings", label: "Settings", icon: Settings },
