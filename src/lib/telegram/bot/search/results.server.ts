@@ -4,7 +4,7 @@ import { visibleSeriesRows } from "@/lib/telegram/bot/series/shared.server";
 import { tempReply } from "@/lib/telegram/bot/shared/temp-reply.server";
 import { escapeMarkdown } from "@/lib/telegram/bot/shared/text.server";
 import { INSTAGRAM_URL } from "@/lib/telegram/config.server";
-import { type MovieRow, storePayload } from "@/lib/telegram/db.server";
+import { type MovieRow, startPayloads } from "@/lib/telegram/db.server";
 import {
   type MovieGroup,
   flattenMovieFiles,
@@ -104,7 +104,9 @@ export async function renderSearchResults(
     return {};
   }
   const ids = ranked.map((m) => m.id);
-  const key = editKey || (await storePayload({ kind: "search", query, ids }));
+  // Saved while the message is being sent.
+  const payload = editKey ? null : startPayloads([{ kind: "search", query, ids }]);
+  const key = editKey || payload!.keys[0];
   // One button per movie; its files open as quality → language choices.
   const groups = groupMovieFiles(ranked);
   const { text, keyboard, pages } = buildResultsMessage(query, key, groups, page);
@@ -127,6 +129,7 @@ export async function renderSearchResults(
   } else {
     await tempReply(ctx, text, { parse_mode: "Markdown", reply_markup: keyboard });
   }
+  await payload?.saved;
   return {};
 }
 

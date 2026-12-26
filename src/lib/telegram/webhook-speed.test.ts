@@ -149,7 +149,7 @@ describe("hot path wiring", () => {
     "utf8",
   );
   it("ban check is still awaited before anything runs", () => {
-    expect(bot).toContain("if (await isBanned(uid)) {");
+    expect(bot).toContain("if (await prefetchFor(ctx, uid).banned) {");
   });
   it("webhook flushes background work and reuses botInfo", () => {
     expect(route).toContain("flushDeferred()");

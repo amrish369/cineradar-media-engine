@@ -119,9 +119,16 @@ export function smartSearch(
   opts: SearchOptions = {},
 ): MovieRow[] {
   const limit = opts.limit ?? 50;
+  // Every tier below compares the same normalised titles; work each one out once.
+  const seen = new Map<string, string>();
+  const norm = (s: string) => {
+    let n = seen.get(s);
+    if (n === undefined) seen.set(s, (n = normalizeTitle(s)));
+    return n;
+  };
   const q = rawQuery.trim();
   if (!q) return [];
-  const qNorm = normalizeTitle(q);
+  const qNorm = norm(q);
   const qLight = lightNormalize(q);
   const filtered = applyFilters(list, opts);
   // Assign a relevance score to every candidate (lower = better, Fuse-style).
@@ -137,8 +144,8 @@ export function smartSearch(
   }
   // Tier 2 — normalized title / original_title exact: 0.05.
   for (const m of filtered) {
-    if (normalizeTitle(m.title) === qNorm) consider(m, 0.05);
-    else if (m.original_title && normalizeTitle(m.original_title) === qNorm) consider(m, 0.08);
+    if (norm(m.title) === qNorm) consider(m, 0.05);
+    else if (m.original_title && norm(m.original_title) === qNorm) consider(m, 0.08);
   }
   // Tier 3 — alias match: 0.12.
   for (const m of filtered) {
@@ -147,16 +154,16 @@ export function smartSearch(
   }
   // Tier 4 — substring: 0.2.
   for (const m of filtered) {
-    const t = normalizeTitle(m.title);
-    const orig = normalizeTitle(m.original_title || "");
+    const t = norm(m.title);
+    const orig = norm(m.original_title || "");
     if (t.includes(qNorm) || orig.includes(qNorm)) consider(m, 0.2);
   }
   // Tier 4b — space-insensitive substring ("spiderman" ↔ "spider man"): 0.2.
   const cq = qNorm.replace(/\s+/g, "");
   if (cq.length >= 3) {
     for (const m of filtered) {
-      const ct = normalizeTitle(m.title).replace(/\s+/g, "");
-      const co = normalizeTitle(m.original_title || "").replace(/\s+/g, "");
+      const ct = norm(m.title).replace(/\s+/g, "");
+      const co = norm(m.original_title || "").replace(/\s+/g, "");
       if (ct.includes(cq) || (co && co.includes(cq))) consider(m, 0.2);
     }
   }
@@ -182,8 +189,10 @@ export function smartSearch(
   }
 
   if (scoreMap.size === 0) return [];
+  const byId = new Map<number, MovieRow>();
+  for (const m of filtered) if (!byId.has(m.id)) byId.set(m.id, m);
   const scored = [...scoreMap.entries()]
-    .map(([id, s]) => ({ movie: filtered.find((m) => m.id === id)!, score: s }))
+    .map(([id, s]) => ({ movie: byId.get(id)!, score: s }))
     .filter((x) => x.movie);
 
   // Sort by score (lower = better).
@@ -196,15 +205,13 @@ export function smartSearch(
   if (strong.length > 0) {
     // Base name = jo user ne search kiya (agar wo strong match ka prefix hai),
     // warna best match ka title.
-    const bestTitle = normalizeTitle(strong[0].movie.title);
+    const bestTitle = norm(strong[0].movie.title);
     const compact = (s: string) => s.replace(/\s+/g, "");
     const base = qNorm && compact(bestTitle).startsWith(compact(qNorm)) ? qNorm : bestTitle;
     const cBase = compact(base);
 
     const belongs = (m: MovieRow) => {
-      const cands = [normalizeTitle(m.title), normalizeTitle(m.original_title || "")]
-        .filter(Boolean)
-        .map(compact);
+      const cands = [norm(m.title), norm(m.original_title || "")].filter(Boolean).map(compact);
       return cands.some((c) => {
         if (c === cBase) return true;
         if (!c.startsWith(cBase)) return false;
@@ -217,8 +224,8 @@ export function smartSearch(
     const pick = family.length > 0 ? family : strong;
     // Exact query match sabse upar, phir score, phir year desc.
     pick.sort((a, b) => {
-      const ae = compact(normalizeTitle(a.movie.title)) === cBase ? 0 : 1;
-      const be = compact(normalizeTitle(b.movie.title)) === cBase ? 0 : 1;
+      const ae = compact(norm(a.movie.title)) === cBase ? 0 : 1;
+      const be = compact(norm(b.movie.title)) === cBase ? 0 : 1;
       if (ae !== be) return ae - be;
       if (a.score !== b.score) return a.score - b.score;
       return (a.movie.year ?? 0) - (b.movie.year ?? 0);

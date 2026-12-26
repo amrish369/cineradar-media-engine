@@ -1,5 +1,7 @@
 import { InlineKeyboard } from "grammy";
+import { prefetched } from "@/lib/telegram/bot/middleware/prefetch.server";
 import { tryAiResolve } from "@/lib/telegram/bot/search/ai-resolve.server";
+import { isRandomRequest, planSearch } from "@/lib/telegram/bot/search/plan.server";
 import {
   parseQuery,
   cleanQuery,
@@ -9,7 +11,10 @@ import {
 } from "@/lib/telegram/bot/search/query.server";
 import { sendRandomMovie } from "@/lib/telegram/bot/search/random-movie.server";
 import { renderSearchResults } from "@/lib/telegram/bot/search/results.server";
-import { showTMDBRequestButtons } from "@/lib/telegram/bot/search/tmdb-request-buttons.server";
+import {
+  loadRequestOptions,
+  showTMDBRequestButtons,
+} from "@/lib/telegram/bot/search/tmdb-request-buttons.server";
 import { renderSeriesIntentResults } from "@/lib/telegram/bot/series/search-results.server";
 import { visibleSeriesRows } from "@/lib/telegram/bot/series/shared.server";
 import { releaseReason } from "@/lib/telegram/bot/shared/release-info.server";
@@ -18,8 +23,8 @@ import { sanitize, escapeMarkdown } from "@/lib/telegram/bot/shared/text.server"
 import type { MessageCtx } from "@/lib/telegram/bot/types.server";
 import { isAdmin, INSTAGRAM_URL } from "@/lib/telegram/config.server";
 import { logChat, fetchCandidatesFor, type MovieRow } from "@/lib/telegram/db.server";
+import { deferAfterReply } from "@/lib/telegram/deferred";
 import { detectMood, MOOD_MAP } from "@/lib/telegram/mood";
-import { extractSeriesIntent } from "@/lib/telegram/series-query";
 import { groupSeriesCatalog } from "@/lib/telegram/smart-parse.server";
 import { tmdbSearchByTitle } from "@/lib/telegram/tmdb.server";
 
@@ -33,7 +38,7 @@ export async function handleSearchMessage(ctx: MessageCtx) {
   if (msg.text.length < 3) return tempReply(ctx, "⚠️ Please enter at least 3 characters.");
 
   const rawQuery = sanitize(msg.text);
-  if (!isA) await logChat(uid, "user", rawQuery);
+  if (!isA) deferAfterReply("log chat", () => logChat(uid, "user", rawQuery));
 
   const mood = detectMood(rawQuery);
   if (mood) {
@@ -52,45 +57,39 @@ export async function handleSearchMessage(ctx: MessageCtx) {
     return;
   }
 
-  if (
-    rawQuery.toLowerCase().trim() === "random" ||
-    rawQuery.toLowerCase().includes("random movie")
-  ) {
-    return sendRandomMovie(ctx);
-  }
+  if (isRandomRequest(rawQuery)) return sendRandomMovie(ctx);
 
-  const { movieName: parsedName, year: parsedYear, language: parsedLang } = parseQuery(rawQuery);
-  const cleanedPre = parseQuery(cleanQuery(rawQuery)).movieName;
-  // "Rangbaaz season 1" / "Panchayat S3" → show name "rangbaaz" + season 1.
-  const seriesIntent = extractSeriesIntent(parsedName);
-  const seriesBase =
-    seriesIntent.isSeries &&
-    seriesIntent.base.length >= 2 &&
-    seriesIntent.base !== parsedName.toLowerCase()
-      ? seriesIntent.base
-      : null;
-  const allMovies = await fetchCandidatesFor(
-    seriesBase
-      ? [parsedName, cleanedPre, rawQuery, seriesBase]
-      : [parsedName, cleanedPre, rawQuery],
-  );
+  const { parsedName, parsedYear, parsedLang, cleanedPre, seriesIntent, seriesBase, queries } =
+    planSearch(rawQuery);
+  // Normally already started next to the join check (prefetch.server.ts).
+  const allMovies = await (prefetched(ctx)?.candidates ?? fetchCandidatesFor(queries));
+  // Rank each name once per message; the steps below ask for the same one repeatedly.
+  const ranked = new Map<string, MovieRow[]>();
+  const find = (name: string): MovieRow[] => {
+    let hits = ranked.get(name);
+    if (!hits) ranked.set(name, (hits = searchMovies(allMovies, name)));
+    return [...hits];
+  };
   const seriesHits = (() => {
     if (!seriesBase) return [] as MovieRow[];
-    let hits = searchMovies(allMovies, seriesBase);
+    let hits = find(seriesBase);
     if (parsedLang) hits = hits.filter((m) => langOk(m.language, parsedLang));
     return groupSeriesCatalog(visibleSeriesRows(hits)).length > 0 ? hits : [];
   })();
   if (!isA) {
     // Dashboard "Searches" report: what users looked for and whether the database had it.
-    const direct = searchMovies(allMovies, parsedName).length;
-    const cleaned =
-      direct === 0 &&
-      cleanedPre.length >= 3 &&
-      cleanedPre.toLowerCase() !== parsedName.toLowerCase()
-        ? searchMovies(allMovies, cleanedPre).length
-        : 0;
-    const { logSearch } = await import("@/lib/telegram/insights.server");
-    await logSearch(uid, rawQuery, Math.max(direct, cleaned, seriesHits.length), ctx.chat?.type);
+    const chatType = ctx.chat?.type;
+    deferAfterReply("log search", async () => {
+      const direct = find(parsedName).length;
+      const cleaned =
+        direct === 0 &&
+        cleanedPre.length >= 3 &&
+        cleanedPre.toLowerCase() !== parsedName.toLowerCase()
+          ? find(cleanedPre).length
+          : 0;
+      const { logSearch } = await import("@/lib/telegram/insights.server");
+      await logSearch(uid, rawQuery, Math.max(direct, cleaned, seriesHits.length), chatType);
+    });
   }
   if (seriesBase && seriesHits.length > 0) {
     return renderSeriesIntentResults(
@@ -110,7 +109,7 @@ export async function handleSearchMessage(ctx: MessageCtx) {
     });
   }
   {
-    let quick = searchMovies(allMovies, parsedName);
+    let quick = find(parsedName);
     if (parsedYear) quick = quick.filter((m) => String(m.year) === parsedYear);
     if (parsedLang) quick = quick.filter((m) => langOk(m.language, parsedLang));
     if (quick.length > 0) return renderSearchResults(ctx, parsedName, quick, 1);
@@ -126,7 +125,7 @@ export async function handleSearchMessage(ctx: MessageCtx) {
     if (tmdb.Language !== "N/A") caption += `🌐 ${escapeMarkdown(tmdb.Language)}\n`;
     if (tmdb.Plot !== "N/A") caption += `\n📖 ${escapeMarkdown(tmdb.Plot.slice(0, 200))}\n`;
 
-    let matches = searchMovies(allMovies, parsedName);
+    let matches = find(parsedName);
     if (parsedYear) matches = matches.filter((m) => String(m.year) === parsedYear);
     if (parsedLang) matches = matches.filter((m) => langOk(m.language, parsedLang));
 
@@ -139,16 +138,20 @@ export async function handleSearchMessage(ctx: MessageCtx) {
       }
       return renderSearchResults(ctx, parsedName, matches, 1);
     }
-    if (await tryAiResolve(ctx, rawQuery)) return;
+    const ai = tryAiResolve(ctx, rawQuery);
+    const options = loadOptionsQuietly(lookupName);
+    if (await ai) return;
     return showTMDBRequestButtons(
       ctx,
       lookupName,
       tmdb.Poster,
       caption + releaseReason(tmdb._releaseDate),
+      null,
+      options,
     );
   }
 
-  let results = searchMovies(allMovies, parsedName);
+  let results = find(parsedName);
   if (parsedYear) results = results.filter((m) => String(m.year) === parsedYear);
   if (parsedLang) results = results.filter((m) => langOk(m.language, parsedLang));
   if (results.length > 0) {
@@ -181,7 +184,7 @@ export async function handleSearchMessage(ctx: MessageCtx) {
     cleanedQ.movieName.length >= 3 &&
     cleanedQ.movieName.toLowerCase() !== parsedName.toLowerCase()
   ) {
-    let cResults = searchMovies(allMovies, cleanedQ.movieName);
+    let cResults = find(cleanedQ.movieName);
     if (cleanedQ.year) cResults = cResults.filter((m) => String(m.year) === cleanedQ.year);
     if (cleanedQ.language)
       cResults = cResults.filter((m) => langOk(m.language, cleanedQ.language!));
@@ -204,6 +207,15 @@ export async function handleSearchMessage(ctx: MessageCtx) {
     }
   }
 
-  if (await tryAiResolve(ctx, rawQuery)) return;
-  return showTMDBRequestButtons(ctx, lookupName, null, null);
+  const ai = tryAiResolve(ctx, rawQuery);
+  const options = loadOptionsQuietly(lookupName);
+  if (await ai) return;
+  return showTMDBRequestButtons(ctx, lookupName, null, null, null, options);
+}
+
+/** Load the request list while the AI is thinking, instead of after it. */
+function loadOptionsQuietly(query: string) {
+  const options = loadRequestOptions(query, false);
+  options.catch(() => {}); // unused when the AI answers first
+  return options;
 }

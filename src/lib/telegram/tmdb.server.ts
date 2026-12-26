@@ -93,6 +93,28 @@ async function tmdbGet<T>(endpoint: string, params: TmdbParams = {}): Promise<T 
   }
 }
 
+/** User searches only: uploads and verification always read TMDB fresh. */
+const SEARCH_CACHE_MS = 10 * 60_000;
+const SEARCH_CACHE_MAX = 500;
+const searchCache = new Map<string, { at: number; data: unknown }>();
+
+async function tmdbGetForSearch<T>(endpoint: string, params: TmdbParams): Promise<T | null> {
+  const key = `${endpoint}?${JSON.stringify(params).toLowerCase()}`;
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return hit.data as T;
+  const data = await tmdbGet<T>(endpoint, params);
+  // Failed calls (null) are not remembered, so the next search tries again.
+  if (data !== null) {
+    searchCache.delete(key);
+    if (searchCache.size >= SEARCH_CACHE_MAX) {
+      const oldest = searchCache.keys().next().value;
+      if (oldest !== undefined) searchCache.delete(oldest);
+    }
+    searchCache.set(key, { at: Date.now(), data });
+  }
+  return data;
+}
+
 export interface TMDBDetail {
   Title: string;
   Year: string;
@@ -107,14 +129,15 @@ export interface TMDBDetail {
 }
 
 export async function tmdbSearchByTitle(title: string): Promise<TMDBDetail | null> {
-  const data = await tmdbGet<TmdbPage>("/search/movie", {
+  const data = await tmdbGetForSearch<TmdbPage>("/search/movie", {
     query: title,
     language: "en-US",
     include_adult: false,
+    page: 1,
   });
   if (!data?.results?.length) return null;
   const top = data.results[0];
-  const detail = await tmdbGet<TmdbItem>(`/movie/${top.id}`, {
+  const detail = await tmdbGetForSearch<TmdbItem>(`/movie/${top.id}`, {
     language: "en-US",
     append_to_response: "credits",
   });
@@ -357,21 +380,30 @@ export interface TMDBMatch {
   nextEpisodeDate?: string | null;
 }
 
-export async function tmdbSearchMultiple(query: string, maxResults = 5): Promise<TMDBMatch[]> {
+export async function tmdbSearchMultiple(
+  query: string,
+  maxResults = 5,
+  cached = false,
+): Promise<TMDBMatch[]> {
   const words = query.replace(/[._]+/g, " ").trim().split(/\s+/).filter(Boolean);
   // Full query first, then the first 4…1 words (titles usually come first).
   const tries = [words.length, ...[4, 3, 2, 1].filter((n) => n < words.length)];
   for (const n of tries) {
     const q = words.slice(0, n).join(" ");
     if (n < words.length && q.length < 3) continue;
-    const r = await tmdbSearchOnce(q, maxResults);
+    const r = await tmdbSearchOnce(q, maxResults, cached);
     if (r.length) return r;
   }
   return [];
 }
 
-async function tmdbSearchOnce(query: string, maxResults: number): Promise<TMDBMatch[]> {
-  const data = await tmdbGet<TmdbPage>("/search/movie", {
+async function tmdbSearchOnce(
+  query: string,
+  maxResults: number,
+  cached: boolean,
+): Promise<TMDBMatch[]> {
+  const get = cached ? tmdbGetForSearch : tmdbGet;
+  const data = await get<TmdbPage>("/search/movie", {
     query,
     language: "en-US",
     include_adult: false,
@@ -404,10 +436,15 @@ export async function tmdbSearchTvProgressive(query: string, maxResults = 5): Pr
 }
 
 /** Search TV shows and include season count plus the next announced episode date. */
-export async function tmdbSearchTvMultiple(query: string, maxResults = 6): Promise<TMDBMatch[]> {
+export async function tmdbSearchTvMultiple(
+  query: string,
+  maxResults = 6,
+  cached = false,
+): Promise<TMDBMatch[]> {
   const cleaned = query.replace(/[._]+/g, " ").trim();
   if (!cleaned) return [];
-  const data = await tmdbGet<TmdbPage>("/search/tv", {
+  const get = cached ? tmdbGetForSearch : tmdbGet;
+  const data = await get<TmdbPage>("/search/tv", {
     query: cleaned,
     language: "en-US",
     include_adult: false,
@@ -416,7 +453,7 @@ export async function tmdbSearchTvMultiple(query: string, maxResults = 6): Promi
   const results = (data?.results ?? []).slice(0, Math.min(8, Math.max(1, maxResults)));
   return Promise.all(
     results.map(async (show): Promise<TMDBMatch> => {
-      const detail = await tmdbGet<TmdbItem>(`/tv/${show.id}`, { language: "en-US" });
+      const detail = await get<TmdbItem>(`/tv/${show.id}`, { language: "en-US" });
       const releaseDate = show.first_air_date || detail?.first_air_date || "";
       return {
         title: show.name || show.original_name || "",

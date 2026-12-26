@@ -11,6 +11,16 @@
  */
 
 const pending = new Set<Promise<unknown>>();
+const afterReply: Array<{ label: string; work: () => PromiseLike<unknown> }> = [];
+
+/**
+ * Like defer(), but not even started until the update is handled. Cloudflare allows
+ * 6 open connections per request, so logs must not take one from the reply.
+ * Only for code that runs inside a webhook (the route always flushes).
+ */
+export function deferAfterReply(label: string, work: () => PromiseLike<unknown>): void {
+  afterReply.push({ label, work });
+}
 
 export function defer(
   label: string,
@@ -31,7 +41,9 @@ export function defer(
 
 /** Wait for every deferred task started so far (including ones they start). */
 export async function flushDeferred(maxRounds = 5): Promise<void> {
-  for (let i = 0; i < maxRounds && pending.size > 0; i++) {
+  for (let i = 0; i < maxRounds; i++) {
+    for (const { label, work } of afterReply.splice(0)) defer(label, work);
+    if (pending.size === 0) return;
     await Promise.allSettled([...pending]);
   }
 }

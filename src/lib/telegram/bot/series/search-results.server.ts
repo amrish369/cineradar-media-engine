@@ -10,7 +10,7 @@ import {
 } from "@/lib/telegram/bot/series/shared.server";
 import { tempReply } from "@/lib/telegram/bot/shared/temp-reply.server";
 import { INSTAGRAM_URL } from "@/lib/telegram/config.server";
-import { type MovieRow, storePayload } from "@/lib/telegram/db.server";
+import { type MovieRow, startPayloads } from "@/lib/telegram/db.server";
 import { type SeriesCatalogGroup, groupSeriesCatalog } from "@/lib/telegram/smart-parse.server";
 
 export async function renderSeriesSearchResults(
@@ -20,27 +20,30 @@ export async function renderSeriesSearchResults(
   otherRows: MovieRow[] = [],
 ): Promise<void> {
   const selectedGroups = groups.slice(0, 8);
-  const stored = await Promise.all(
-    selectedGroups.map(async (group) => {
-      const payload: SeriesCatalogPayload = {
-        kind: "series_catalog",
-        query,
-        title: group.title,
-        year: group.year,
-        tmdb_id: group.tmdb_id,
-        ids: group.files.map((entry) => entry.row.id),
-        other_ids: otherRows.map((row) => row.id),
-      };
-      return { key: await storePayload(payload), payload, group };
+  const payloads = selectedGroups.map(
+    (group): SeriesCatalogPayload => ({
+      kind: "series_catalog",
+      query,
+      title: group.title,
+      year: group.year,
+      tmdb_id: group.tmdb_id,
+      ids: group.files.map((entry) => entry.row.id),
+      other_ids: otherRows.map((row) => row.id),
     }),
   );
+  // Saved while the message is being built and sent.
+  const { keys, saved } = startPayloads(payloads);
+  const stored = selectedGroups.map((group, i) => ({ key: keys[i], payload: payloads[i], group }));
   if (stored.length === 1) {
     const one = stored[0];
-    if (one)
-      return renderSeriesOverview(ctx, one.key, one.payload, [
+    if (one) {
+      await renderSeriesOverview(ctx, one.key, one.payload, [
         ...one.group.files.map((entry) => entry.row),
         ...otherRows,
       ]);
+      await saved;
+      return;
+    }
   }
   const keyboard = new InlineKeyboard();
   for (const item of stored) {
@@ -60,6 +63,7 @@ export async function renderSeriesSearchResults(
     parse_mode: "Markdown",
     reply_markup: keyboard,
   });
+  await saved;
 }
 
 /**
@@ -91,13 +95,15 @@ export async function renderSeriesIntentResults(
     ids: [...seriesIds],
     other_ids: rows.filter((row) => !seriesIds.has(row.id)).map((row) => row.id),
   };
-  const key = await storePayload(payload);
+  const { keys, saved } = startPayloads([payload]);
+  const key = keys[0];
   const hasEpisode =
     episode !== null &&
     group.files.some(
       (entry) => entry.season === season && !entry.combined && entry.episode_start === episode,
     );
-  if (hasEpisode) return renderSeriesEpisodeView(ctx, key, payload, season, episode!, "all", 1);
+  if (hasEpisode) await renderSeriesEpisodeView(ctx, key, payload, season, episode!, "all", 1);
   // Missing seasons show their own "Not available — Request" button.
-  return renderSeriesSeasonView(ctx, key, payload, season, "all", 1, false);
+  else await renderSeriesSeasonView(ctx, key, payload, season, "all", 1, false);
+  await saved;
 }

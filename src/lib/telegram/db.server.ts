@@ -71,10 +71,36 @@ async function fetchAllMoviesRaw(): Promise<MovieRow[]> {
 const HOT_TTL_MS = 5 * 60 * 1000;
 const HOT_MAX = 2000;
 const hotCache = new Map<string, { at: number; rows: MovieRow[] }>();
+/** Bumped by clearSearchCache so a search already running can't re-cache old rows. */
+let cacheVersion = 0;
+
+/**
+ * Everything ranking, buttons and delivery use. Left out: overview, search_text,
+ * backdrop_url — long text that no search screen reads.
+ */
+const CANDIDATE_COLUMNS =
+  "id,title,file_id,file_kind,language,quality,year,type,added_by,created_at,file_size," +
+  "storage_chat_id,storage_message_id,tmdb_id,imdb_id,original_title,poster_url,genres,runtime," +
+  "media_type,aliases,tmdb_verified,audit_status";
+/** Turned off when this database lacks one of the columns (older migration state). */
+let slimCandidates = true;
+
+async function searchCandidatesRpc(q: string, lim: number) {
+  if (slimCandidates) {
+    const slim = await supabaseAdmin
+      .rpc("search_movie_candidates", { q, lim })
+      .select(CANDIDATE_COLUMNS);
+    if (!slim.error) return slim;
+    if (slim.error.code === "42703") slimCandidates = false; // column missing: don't ask again
+    console.warn("[DB] slim candidates failed, loading full rows:", slim.error.message);
+  }
+  return supabaseAdmin.rpc("search_movie_candidates", { q, lim });
+}
 
 /** Naya upload/edit hone par cache saaf karo taaki nayi file turant dikhe. */
 export function clearSearchCache() {
   hotCache.clear();
+  cacheVersion++;
   allCache = null;
 }
 
@@ -88,17 +114,16 @@ export async function fetchSearchCandidates(query: string, limit = 300): Promise
   const hit = hotCache.get(key);
   if (hit && Date.now() - hit.at < HOT_TTL_MS) return hit.rows;
 
-  const { data, error } = await supabaseAdmin.rpc("search_movie_candidates", {
-    q: key,
-    lim: limit,
-  });
+  const version = cacheVersion;
+  const { data, error } = await searchCandidatesRpc(key, limit);
   let rows: MovieRow[];
   if (error) {
     console.error("[DB] search_movie_candidates (fallback to full load)", error.message);
     rows = await fetchAllMovies();
   } else {
-    rows = (data ?? []) as MovieRow[];
+    rows = (data ?? []) as unknown as MovieRow[];
   }
+  if (version !== cacheVersion) return rows;
   if (hotCache.size >= HOT_MAX) {
     const first = hotCache.keys().next().value;
     if (first !== undefined) hotCache.delete(first);
@@ -109,7 +134,12 @@ export async function fetchSearchCandidates(query: string, limit = 300): Promise
 
 /** Multiple queries ke candidates ek saath (dedupe by id). */
 export async function fetchCandidatesFor(queries: string[]): Promise<MovieRow[]> {
-  const uniq = [...new Set(queries.map((q) => q.trim()).filter((q) => q.length >= 2))];
+  // Same normalisation as fetchSearchCandidates: "Dangal" and "dangal" are one query.
+  const uniq = [
+    ...new Set(
+      queries.map((q) => q.toLowerCase().replace(/\s+/g, " ").trim()).filter((q) => q.length >= 2),
+    ),
+  ];
   const lists = await Promise.all(uniq.map((q) => fetchSearchCandidates(q)));
   const seen = new Map<number, MovieRow>();
   for (const l of lists) for (const m of l) seen.set(m.id, m);
@@ -349,15 +379,33 @@ export async function listAllUsers(): Promise<UserRow[]> {
 }
 
 // payload store (callback button data)
-export async function storePayload(data: unknown): Promise<string> {
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  const key = Buffer.from(bytes).toString("base64url");
+/**
+ * Start saving button payloads (one insert for all) and return their keys at once, so the
+ * message can be sent while they save. Always await `saved` before finishing the update.
+ */
+export function startPayloads(items: unknown[]): { keys: string[]; saved: Promise<void> } {
   const expires_at = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-  await supabaseAdmin
-    .from("payload_store")
-    .insert({ key, data: data as NonNullable<Json>, expires_at });
-  return key;
+  const rows = items.map((data) => ({
+    key: Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url"),
+    data: data as NonNullable<Json>,
+    expires_at,
+  }));
+  const save = async () => {
+    if (!rows.length) return;
+    try {
+      const { error } = await supabaseAdmin.from("payload_store").insert(rows);
+      if (error) console.error("[DB] storePayload", error.message);
+    } catch (e) {
+      console.error("[DB] storePayload", (e as Error).message);
+    }
+  };
+  return { keys: rows.map((r) => r.key), saved: save() };
+}
+
+export async function storePayload(data: unknown): Promise<string> {
+  const { keys, saved } = startPayloads([data]);
+  await saved;
+  return keys[0];
 }
 
 /** Callback-button data saved by storePayload. Shape depends on `kind`; callers validate fields. */

@@ -1,6 +1,6 @@
 import { Bot } from "grammy";
 import { keepChats } from "@/lib/telegram/bot/shared/keep-messages.server";
-import { defer } from "@/lib/telegram/deferred";
+import { defer, deferAfterReply } from "@/lib/telegram/deferred";
 import { enqueueDelete } from "@/lib/telegram/delete-queue.server";
 import { getSettings } from "@/lib/telegram/settings.server";
 
@@ -60,7 +60,7 @@ export function registerAutoDeleteIncoming(bot: Bot, botId: number | null) {
     const msgId = ctx.message?.message_id ?? ctx.editedMessage?.message_id;
     if (chatId && msgId) {
       // Background: queuing the user's message for deletion must not delay the reply.
-      defer("auto-delete incoming", async () => {
+      deferAfterReply("auto-delete incoming", async () => {
         const s = await getSettings();
         if (s.autodelete_status && Number(chatId) !== Number(s.storage_channel_id)) {
           await enqueueDelete(chatId, [msgId], s.autodelete_timer, botId);

@@ -2,9 +2,10 @@ import { Bot, InlineKeyboard } from "grammy";
 import { gateStatus, gateLabels } from "@/lib/telegram/bot/access/join-gate.server";
 import { startAndJoinKb, sendForceJoinMsg } from "@/lib/telegram/bot/access/join-prompts.server";
 import { deliverUserPendingRequests } from "@/lib/telegram/bot/delivery/pending-requests.server";
+import { prefetchFor } from "@/lib/telegram/bot/middleware/prefetch.server";
 import { meName } from "@/lib/telegram/bot/shared/links.server";
 import { isAdmin } from "@/lib/telegram/config.server";
-import { isBanned, trackUser } from "@/lib/telegram/db.server";
+import { trackUser } from "@/lib/telegram/db.server";
 import { parseReferralStart } from "@/lib/telegram/referral";
 
 export function registerAccessGate(bot: Bot, botId: number | null) {
@@ -18,7 +19,8 @@ export function registerAccessGate(bot: Bot, botId: number | null) {
       const inPrivate = chatType === "private";
       gateStatus(bot, uid, false, inPrivate).catch(() => {});
     }
-    if (await isBanned(uid)) {
+    // Search / file lookups run alongside; their results are only used after the gate passes.
+    if (await prefetchFor(ctx, uid).banned) {
       await ctx.reply("🚫 You are banned.").catch(() => {});
       return;
     }

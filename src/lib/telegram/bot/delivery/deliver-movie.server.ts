@@ -1,12 +1,14 @@
 import { type Context, InlineKeyboard } from "grammy";
 import { startAndJoinKb } from "@/lib/telegram/bot/access/join-prompts.server";
 import { sendMovieFile, isGateBlocked } from "@/lib/telegram/bot/delivery/send-file.server";
+import { prefetched } from "@/lib/telegram/bot/middleware/prefetch.server";
 import { withBackupKb, meName } from "@/lib/telegram/bot/shared/links.server";
 import { tempReply } from "@/lib/telegram/bot/shared/temp-reply.server";
 import { escapeMarkdown } from "@/lib/telegram/bot/shared/text.server";
 import type { CallbackCtx } from "@/lib/telegram/bot/types.server";
 import { INSTAGRAM_URL, PRIMARY_ADMIN } from "@/lib/telegram/config.server";
 import { type MovieRow, logChat, fetchMovieById } from "@/lib/telegram/db.server";
+import { deferAfterReply } from "@/lib/telegram/deferred";
 
 export async function deliverToUser(ctx: Context, m: MovieRow) {
   const uid = ctx.from!.id;
@@ -22,7 +24,9 @@ export async function deliverToUser(ctx: Context, m: MovieRow) {
       parse_mode: "Markdown",
       reply_markup: await withBackupKb(kb, m.id),
     });
-    await logChat(uid, "bot", `[Auto-deliver on request] ${m.title}`);
+    deferAfterReply("log auto-deliver", () =>
+      logChat(uid, "bot", `[Auto-deliver on request] ${m.title}`),
+    );
     if (ctx.chat?.type && ctx.chat.type !== "private") {
       await tempReply(
         ctx,
@@ -58,10 +62,11 @@ export async function deliverMovieById(ctx: CallbackCtx, id: number) {
   const uid = ctx.from.id;
   const chatId = ctx.callbackQuery.message?.chat?.id;
 
-  const m = await fetchMovieById(id);
+  const early = prefetched(ctx)?.movie;
+  const m = await (early?.id === id ? early.row : fetchMovieById(id));
   if (!m) return ctx.answerCallbackQuery({ text: "❌ Movie not found", show_alert: true });
 
-  await logChat(uid, "bot", `[Download] ${m.title}`);
+  deferAfterReply("log download", () => logChat(uid, "bot", `[Download] ${m.title}`));
   const caption =
     `🎬 *${escapeMarkdown(m.title)}* (${m.year || "?"})\n` +
     `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}\n\n` +
