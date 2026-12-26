@@ -320,10 +320,8 @@ async function askWhyLeft(api: Api, update: any) {
   if (dmStatus !== "sent") return;
 
   const kb = new InlineKeyboard();
-  EXIT_REASONS.forEach((r, i) => {
-    kb.text(r.label, exitCallback(row.id, r.code));
-    if (i % 2 === 1) kb.row();
-  });
+  // One button per row so the full label shows on phones.
+  for (const r of EXIT_REASONS) kb.text(r.label, exitCallback(row.id, r.code)).row();
   try {
     await keepMsg(user.id, () =>
       api.sendMessage(user.id, exitPromptText(user.first_name || "Dost", group.title), {
