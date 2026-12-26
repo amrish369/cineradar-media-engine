@@ -1,19 +1,18 @@
 import { Bot } from "grammy";
 import { tempReply } from "@/lib/telegram/bot/shared/temp-reply.server";
-import { escapeMarkdown } from "@/lib/telegram/bot/shared/text.server";
+import { escapeMarkdownV2 } from "@/lib/telegram/bot/shared/text.server";
 
 export function registerGroupEvents(bot: Bot) {
   bot.on("message:new_chat_members", async (ctx) => {
     for (const member of ctx.message.new_chat_members) {
       if (member.id === ctx.me.id) continue;
-      const firstName = escapeMarkdown(member.first_name);
+      const firstName = escapeMarkdownV2(member.first_name);
       const welcomeMsg =
         `👋 Welcome ${firstName}\\!\n\n` +
-        `🎬 *CineRadar AI* me aapka swagat hai\\.\n` +
-        `📌 Movie paane ke liye bas movie ka naam type karein \\(minimum 3 letters\\)\\.\n` +
-        `🔍 Example: *Krish*\n\n` +
-        `💡 *Website visit karein daily 3x speed download ke liye\\!*\n\n` +
-        `🔥 Enjoy HD Movies\\!`;
+        `🎬 Movie ya series ka naam bhejo \\(kam se kam 3 letter\\) — jaise *Pushpa 2*\\.\n` +
+        `📩 File bot ke DM mein aayegi — pehle bot ko DM mein *Start* kar lena\\.\n` +
+        `🔒 Main aur Backup group mein bane rehna zaroori hai\\.\n` +
+        `❓ Poori guide: /help`;
       await tempReply(ctx, welcomeMsg, { parse_mode: "MarkdownV2" });
     }
   });
@@ -27,16 +26,15 @@ export function registerGroupEvents(bot: Bot) {
       .catch((e) => console.error("[remember chat]", (e as Error).message));
     if (newStatus === "member" && oldStatus !== "member") {
       const helpText =
-        `🤖 *CineRadar AI is now active in this group\\!*\n\n` +
-        `🎬 *Available Commands:*\n` +
-        `• Type movie name \\(min 3 letters\\) — Search & download\n` +
-        `• /new — New Bollywood & South releases\n` +
-        `• /upcoming — Upcoming Indian movies\n` +
-        `• /myrequests — Track your requests\n` +
-        `• /help — Show this message\n\n` +
-        `📷 *Instagram:* amrish\\.369\n\n` +
-        `📌 *This message is pinned for easy access\\.*\n` +
-        `🔞 No 18\\+ content allowed\\.\n` +
+        `🤖 *CineRadar ab is group mein active hai\\!*\n\n` +
+        `🔍 Movie/series ka naam bhejo \\(kam se kam 3 letter\\) — file bot ke DM mein aayegi\n` +
+        `🆕 /new — nayi releases\n` +
+        `🔮 /upcoming — aane wali movies\n` +
+        `📋 /myrequests — apni requests\n` +
+        `❓ /help — poori guide\n\n` +
+        `🔒 File ke liye Main aur Backup group join rehna zaroori hai\\.\n` +
+        `📷 *Instagram:* amrish\\.369\n` +
+        `🔞 18\\+ content allowed nahi hai\\.\n` +
         `👑 Admin: @cineradarai\\_admin`;
       try {
         const sent = await ctx.api.sendMessage(ctx.chat.id, helpText, { parse_mode: "MarkdownV2" });

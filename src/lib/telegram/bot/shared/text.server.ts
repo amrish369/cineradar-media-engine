@@ -3,7 +3,18 @@ export function sanitize(s: string | undefined): string {
   return s.replace(/[<>]/g, "").trim().slice(0, 200);
 }
 
+/**
+ * Escape for parse_mode "Markdown" (legacy) — the mode the bot uses almost everywhere.
+ * Legacy Markdown only treats _ * ` [ as special; escaping anything else (like "-", ".",
+ * "(") made Telegram show stray backslashes, e.g. "Spider\-Man".
+ */
 export function escapeMarkdown(t: string | undefined): string {
+  if (typeof t !== "string") return "";
+  return t.replace(/([_*`[])/g, "\\$1");
+}
+
+/** Escape for parse_mode "MarkdownV2" only. */
+export function escapeMarkdownV2(t: string | undefined): string {
   if (typeof t !== "string") return "";
   return t.replace(/([_*[\]()~`>#+\-=|{}.!])/g, "\\$1");
 }

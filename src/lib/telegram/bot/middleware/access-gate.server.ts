@@ -7,6 +7,7 @@ import { meName } from "@/lib/telegram/bot/shared/links.server";
 import { isAdmin } from "@/lib/telegram/config.server";
 import { trackUser } from "@/lib/telegram/db.server";
 import { parseReferralStart } from "@/lib/telegram/referral";
+import { BANNED, verifiedText } from "@/lib/telegram/bot-copy";
 
 export function registerAccessGate(bot: Bot, botId: number | null) {
   bot.use(async (ctx, next) => {
@@ -21,7 +22,7 @@ export function registerAccessGate(bot: Bot, botId: number | null) {
     }
     // Search / file lookups run alongside; their results are only used after the gate passes.
     if (await prefetchFor(ctx, uid).banned) {
-      await ctx.reply("🚫 You are banned.").catch(() => {});
+      await ctx.reply(BANNED).catch(() => {});
       return;
     }
     // Referral: capture "/start ref_<id>" before the join gate, so a new user is credited
@@ -88,19 +89,11 @@ export function registerAccessGate(bot: Bot, botId: number | null) {
           // Buttons already changed or message too old to edit — nothing to do.
         }
         await deliverUserPendingRequests(ctx, uid).catch(() => {});
-        await ctx
-          .reply(
-            `✅ *Verification Successful!*\n\n` +
-              `🎬 Ab aap CineRadar AI use kar sakte hain!\n` +
-              `Ab group me movie ka naam likhte hi turant reply milega — ya yahin DM me type karo.\n` +
-              `/help se sab commands dekho.`,
-            { parse_mode: "Markdown" },
-          )
-          .catch(() => {});
-        return ctx.answerCallbackQuery({ text: "✅ Verified! Bot use kar sakte hain." });
+        await ctx.reply(verifiedText(), { parse_mode: "Markdown" }).catch(() => {});
+        return ctx.answerCallbackQuery({ text: "✅ Verify ho gaya! Ab movie ka naam bhejo." });
       }
       return ctx.answerCallbackQuery({
-        text: `❌ Abhi baaki hai:\n• ${labels.join("\n• ")}`,
+        text: `❌ Abhi baaki hai:\n• ${labels.join("\n• ")}\n\nJoin karke dobara Verify dabao.`,
         show_alert: true,
       });
     }
@@ -125,8 +118,8 @@ export function registerAccessGate(bot: Bot, botId: number | null) {
       const uname = ctx.from?.username ? `@${ctx.from.username}` : (ctx.from?.first_name ?? "user");
       await ctx
         .reply(
-          `⚠️ ${uname}, pehle ye poora karo:\n• ${labels.join("\n• ")}\n\n` +
-            `Neeche button dabaao — ek click me DM khulega, Start hoga aur sab join links milenge.`,
+          `⚠️ ${uname}, file ke liye pehle ye karo:\n• ${labels.join("\n• ")}\n\n` +
+            `👇 Neeche button dabao — bot DM mein khulega aur join links wahin milenge.`,
           { reply_markup: startAndJoinKb(meName(ctx)) },
         )
         .catch(() => null);
@@ -137,13 +130,13 @@ export function registerAccessGate(bot: Bot, botId: number | null) {
     const priv = await gateStatus(bot, uid, false, true);
     if (!priv.ok) {
       if (ctx.callbackQuery) {
-        await sendForceJoinMsg(ctx).catch(() => {});
+        await sendForceJoinMsg(ctx, priv.missing).catch(() => {});
         return ctx.answerCallbackQuery({
-          text: "⚠️ Pehle sab group join karein!",
+          text: "🔒 Pehle Main aur Backup group join karo, phir Verify dabao.",
           show_alert: true,
         });
       }
-      return sendForceJoinMsg(ctx);
+      return sendForceJoinMsg(ctx, priv.missing);
     }
     if (await promoBlocked()) return;
     return next();

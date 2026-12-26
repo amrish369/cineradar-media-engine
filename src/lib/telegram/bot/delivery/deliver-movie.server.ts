@@ -9,14 +9,17 @@ import type { CallbackCtx } from "@/lib/telegram/bot/types.server";
 import { INSTAGRAM_URL, PRIMARY_ADMIN } from "@/lib/telegram/config.server";
 import { type MovieRow, logChat, fetchMovieById } from "@/lib/telegram/db.server";
 import { deferAfterReply } from "@/lib/telegram/deferred";
+import { mdSafe, withDeleteNotice } from "@/lib/telegram/bot-copy";
+import { getSettings } from "@/lib/telegram/settings.server";
 
 export async function deliverToUser(ctx: Context, m: MovieRow) {
   const uid = ctx.from!.id;
-  const caption =
-    `🎉 *Yeh movie hamare paas available hai — file bhej di!*\n\n` +
-    `🎬 *${escapeMarkdown(m.title)}* (${m.year || "?"})\n` +
-    `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}\n\n` +
-    `⏱️ *Yeh file kuch minute mein auto-delete ho jayegi. Forward karke save karein.*`;
+  const caption = withDeleteNotice(
+    `🎉 *Ye movie available hai — file bhej di!*\n\n` +
+      `🎬 *${mdSafe(m.title)}* (${m.year || "?"})\n` +
+      `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}`,
+    await getSettings(),
+  );
   const kb = new InlineKeyboard().url("📷 Instagram", INSTAGRAM_URL);
   try {
     await sendMovieFile(ctx.api, uid, m, {
@@ -41,9 +44,13 @@ export async function deliverToUser(ctx: Context, m: MovieRow) {
     }
   } catch (e) {
     if (isGateBlocked(e)) {
-      await tempReply(ctx, `🔒 File ke liye pehle Main aur Backup group join karein.`, {
-        reply_markup: startAndJoinKb(meName(ctx)),
-      });
+      await tempReply(
+        ctx,
+        `🔒 File ke liye pehle Main aur Backup group join karo, phir Verify dabao.`,
+        {
+          reply_markup: startAndJoinKb(meName(ctx)),
+        },
+      );
       return;
     }
     const deepKb = new InlineKeyboard().url(
@@ -52,7 +59,7 @@ export async function deliverToUser(ctx: Context, m: MovieRow) {
     );
     await tempReply(
       ctx,
-      `📩 *${escapeMarkdown(m.title)}* available hai! Pehle bot start karo, file automatically aa jayegi.`,
+      `📩 *${mdSafe(m.title)}* available hai! Pehle bot start karo, file automatically aa jayegi.`,
       { parse_mode: "Markdown", reply_markup: deepKb },
     );
   }
@@ -67,10 +74,12 @@ export async function deliverMovieById(ctx: CallbackCtx, id: number) {
   if (!m) return ctx.answerCallbackQuery({ text: "❌ Movie not found", show_alert: true });
 
   deferAfterReply("log download", () => logChat(uid, "bot", `[Download] ${m.title}`));
-  const caption =
-    `🎬 *${escapeMarkdown(m.title)}* (${m.year || "?"})\n` +
-    `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}\n\n` +
-    `✅ File aapke chat mein rahegi — chahein to forward karke save karein.`;
+  // Normal downloads ARE auto-deleted — the caption says so, with the Settings timer.
+  const caption = withDeleteNotice(
+    `🎬 *${mdSafe(m.title)}* (${m.year || "?"})\n` +
+      `🌐 ${m.language || "N/A"} | 📺 ${m.quality || "N/A"}`,
+    await getSettings(),
+  );
 
   const kb = new InlineKeyboard().url("📷 Instagram", INSTAGRAM_URL);
   const deliveryKb = await withBackupKb(kb, m.id);
@@ -94,7 +103,7 @@ export async function deliverMovieById(ctx: CallbackCtx, id: number) {
         });
         await tempReply(
           ctx,
-          `📩 *${escapeMarkdown(m.title)}* — file aapke personal DM mein bhej di gayi hai!\n👉 CineRadar bot ko open karke check karein.`,
+          `📩 *${mdSafe(m.title)}* — file aapke personal DM mein bhej di gayi hai!\n👉 CineRadar bot ko open karke check karein.`,
           {
             parse_mode: "Markdown",
             reply_markup: new InlineKeyboard().url(
@@ -108,7 +117,7 @@ export async function deliverMovieById(ctx: CallbackCtx, id: number) {
           await ctx.api
             .sendMessage(
               chatId!,
-              `🔒 File ke liye pehle *Main* aur *Backup* group join karein, phir dobara try karein.`,
+              `🔒 File ke liye pehle *Main* aur *Backup* group join karo, phir dobara button dabao.`,
               { parse_mode: "Markdown", reply_markup: startAndJoinKb(meName(ctx)) },
             )
             .catch(() => {});
@@ -125,7 +134,7 @@ export async function deliverMovieById(ctx: CallbackCtx, id: number) {
         await ctx.api
           .sendMessage(
             chatId!,
-            `📩 *${escapeMarkdown(m.title)}* — file aapko privately bheji jayegi.\n` +
+            `📩 *${mdSafe(m.title)}* — file aapko privately bheji jayegi.\n` +
               `👉 Pehle CineRadar bot ko open karke *Start* karein, file turant mil jayegi!`,
             { parse_mode: "Markdown", reply_markup: deepKb },
           )
@@ -164,6 +173,9 @@ export async function deliverMovieById(ctx: CallbackCtx, id: number) {
     } catch (e) {
       console.warn("[send-failed admin alert]", (e as Error).message);
     }
-    return ctx.answerCallbackQuery({ text: "❌ Delivery failed", show_alert: true });
+    return ctx.answerCallbackQuery({
+      text: "❌ File abhi nahi bhej paaye. Thodi der baad dobara try karo.",
+      show_alert: true,
+    });
   }
 }

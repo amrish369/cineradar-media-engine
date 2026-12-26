@@ -26,7 +26,7 @@ async function assertCanReceiveFile(api: BotApi, chatId: number | string) {
   const last = joinPromptAt.get(uid) || 0;
   if (Date.now() - last > 60_000) {
     joinPromptAt.set(uid, Date.now());
-    await sendJoinPrompt(api, uid).catch(() => {});
+    await sendJoinPrompt(api, uid, undefined, st.missing).catch(() => {});
   }
   throw new GateBlockedError(st);
 }
