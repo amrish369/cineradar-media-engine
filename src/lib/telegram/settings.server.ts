@@ -27,6 +27,9 @@ export interface BotSettings {
   removed_admin_ids: number[]; // env admins removed from dashboard
   promo_groups: JsonRow[]; // promotion force-join groups (Dashboard → Promotion)
   known_chats: JsonRow[]; // groups/channels the bot was added to (dashboard picker)
+  join_start_gate: boolean; // join request tabhi approve jab user bot Start kare (Dashboard → Join & Exit)
+  join_start_mute: boolean; // direct join: bot Start karne tak user group mein mute
+  exit_feedback: boolean; // group chhodne par DM mein "kyun chhoda?" poochho
 }
 
 const DEFAULTS: BotSettings = {
@@ -47,6 +50,9 @@ const DEFAULTS: BotSettings = {
   removed_admin_ids: [],
   promo_groups: [],
   known_chats: [],
+  join_start_gate: true,
+  join_start_mute: false,
+  exit_feedback: true,
 };
 
 let cache: { at: number; data: BotSettings } | null = null;
@@ -82,6 +88,9 @@ async function readAll(): Promise<BotSettings> {
   merged.removed_admin_ids = removedAdminIds;
   if (!Array.isArray(merged.promo_groups)) merged.promo_groups = [];
   if (!Array.isArray(merged.known_chats)) merged.known_chats = [];
+  for (const k of ["join_start_gate", "join_start_mute", "exit_feedback"] as const) {
+    merged[k] = merged[k] === true || merged[k] === "true";
+  }
   setDashboardAdmins(adminIds, removedAdminIds);
   return merged as unknown as BotSettings;
 }
