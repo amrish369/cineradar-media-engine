@@ -44,12 +44,14 @@ export const Route = createFileRoute("/api/public/telegram/webhook/$botId")({
         const handler = webhookCallback(bot, "std/http");
         try {
           const res = await handler(request);
+          // Logs and auto-delete entries for this update first, then the broadcast.
+          await flushDeferred();
           // The user's reply is already sent; use the rest of this request to push a running broadcast on.
           const { piggybackBroadcast } = await import("@/lib/telegram/broadcast.server");
           await piggybackBroadcast().catch((e) =>
             console.error("[webhook] broadcast", (e as Error).message),
           );
-          // Background writes (auto-delete queue, stats) from this update and the broadcast batch.
+          // Background writes started by the broadcast batch.
           await flushDeferred();
           return res;
         } catch (e) {

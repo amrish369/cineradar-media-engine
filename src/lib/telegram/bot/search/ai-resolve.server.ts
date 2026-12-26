@@ -1,12 +1,15 @@
 import { type Context, InlineKeyboard } from "grammy";
 import { tempReply } from "@/lib/telegram/bot/shared/temp-reply.server";
 import { INSTAGRAM_URL } from "@/lib/telegram/config.server";
-import { storePayload } from "@/lib/telegram/db.server";
+import { startPayloads } from "@/lib/telegram/db.server";
+
+/** A user is waiting: after this, show the TMDB / request buttons without the AI guess. */
+export const AI_SEARCH_TIMEOUT_MS = 3_000;
 
 export async function tryAiResolve(ctx: Context, rawQuery: string): Promise<boolean> {
   try {
     const { aiResolveTitles } = await import("@/lib/telegram/ai.server");
-    const titles = await aiResolveTitles(rawQuery);
+    const titles = await aiResolveTitles(rawQuery, AI_SEARCH_TIMEOUT_MS);
     const candidates: string[] = [];
     for (const t of titles) {
       const tt = (t || "").trim();
@@ -18,14 +21,13 @@ export async function tryAiResolve(ctx: Context, rawQuery: string): Promise<bool
     if (candidates.length === 0) return false;
     // Confirmation flow: sirf movie buttons + "kya aap yeh search kar rahe the?"
     const kb = new InlineKeyboard();
-    for (const t of candidates) {
-      const key = await storePayload({ title: t });
-      kb.text(`🎬 ${t}`.slice(0, 64), `aiq_${key}`).row();
-    }
+    const { keys, saved } = startPayloads(candidates.map((title) => ({ title })));
+    candidates.forEach((t, i) => kb.text(`🎬 ${t}`.slice(0, 64), `aiq_${keys[i]}`).row());
     kb.url("📷 Instagram", INSTAGRAM_URL);
     await tempReply(ctx, `🤖 Kya aap yeh movie search kar rahe the? Sahi wali par tap karein:`, {
       reply_markup: kb,
     });
+    await saved;
     return true;
   } catch (e) {
     console.error("[ai] resolve failed", e);

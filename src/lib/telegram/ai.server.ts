@@ -6,12 +6,14 @@ async function groqChat(
   messages: { role: string; content: string }[],
   json = false,
   maxTokens = 400,
+  timeoutMs?: number,
 ): Promise<string | null> {
   const key = process.env.GROQ_API_KEY;
   if (!key) return null;
   try {
     const res = await fetch(GROQ_URL, {
       method: "POST",
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: MODEL,
@@ -34,7 +36,7 @@ async function groqChat(
 }
 
 /** Turns typos / descriptions ("SRK hockey coach movie") into real movie titles. */
-export async function aiResolveTitles(query: string): Promise<string[]> {
+export async function aiResolveTitles(query: string, timeoutMs?: number): Promise<string[]> {
   const out = await groqChat(
     [
       {
@@ -46,6 +48,7 @@ export async function aiResolveTitles(query: string): Promise<string[]> {
     ],
     true,
     600,
+    timeoutMs,
   );
   if (!out) return [];
   try {

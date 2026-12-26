@@ -1,16 +1,16 @@
 import { Bot } from "grammy";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   relayAdminToUser,
   relayUserToAdmin,
 } from "@/lib/telegram/bot/messages/conversation.server";
 import { handleRequestNote } from "@/lib/telegram/bot/messages/request-note.server";
+import { prefetched, readNoteWait } from "@/lib/telegram/bot/middleware/prefetch.server";
 import { handleSearchMessage } from "@/lib/telegram/bot/search/handle-search.server";
 import { handleAdminWizard } from "@/lib/telegram/bot/upload/admin-wizard.server";
 import { handleUploadFile } from "@/lib/telegram/bot/upload/receive-file.server";
 import { isAdmin } from "@/lib/telegram/config.server";
 import { trackUser, getActiveConvo, getPendingUpload } from "@/lib/telegram/db.server";
-import { defer } from "@/lib/telegram/deferred";
+import { deferAfterReply } from "@/lib/telegram/deferred";
 
 export function registerMessageHandler(bot: Bot, botId: number | null) {
   bot.on("message", async (ctx) => {
@@ -18,17 +18,15 @@ export function registerMessageHandler(bot: Bot, botId: number | null) {
     const uid = ctx.from!.id;
     const isA = isAdmin(uid);
     // Stats only (last seen / message count / subscriber list) — don't hold the reply for it.
-    defer("trackUser", () => trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId));
-    // Both lookups below are needed for a text message — fetch them together, not one after another.
-    const convoP = msg.text ? getActiveConvo() : Promise.resolve(null);
+    deferAfterReply("trackUser", () =>
+      trackUser(uid, ctx.from?.first_name, ctx.from?.username, botId),
+    );
+    // Normally already started next to the join check (prefetch.server.ts).
+    const pre = prefetched(ctx);
+    const convoP = msg.text ? (pre?.convo ?? getActiveConvo()) : Promise.resolve(null);
     const noteWaitP =
       msg.text && !msg.text.startsWith("/") && ctx.chat?.type === "private"
-        ? supabaseAdmin
-            .from("payload_store")
-            .select("data, expires_at")
-            .eq("key", `note_wait_${uid}`)
-            .maybeSingle()
-            .then(({ data }) => data)
+        ? (pre?.note ?? readNoteWait(uid))
         : Promise.resolve(null);
     // Avoid an unhandled rejection if we return before awaiting one of them.
     convoP.catch(() => {});

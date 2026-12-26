@@ -2,6 +2,7 @@ import { joinPromptAt, sendJoinPrompt } from "@/lib/telegram/bot/access/join-pro
 import type { BotApi, FileSendOpts } from "@/lib/telegram/bot/types.server";
 import { isAdmin } from "@/lib/telegram/config.server";
 import type { MovieRow } from "@/lib/telegram/db.server";
+import { defer } from "@/lib/telegram/deferred";
 
 export function fileKindFromMessage(
   msg: { document?: unknown } | null | undefined,
@@ -45,8 +46,11 @@ export async function sendMovieFile(
   // Dashboard downloads graph / top downloads (users only, not groups or channels).
   const uid = Number(chatId);
   if (Number.isFinite(uid) && uid > 0) {
-    const { logDownload } = await import("@/lib/telegram/insights.server");
-    await logDownload(uid, movie);
+    // Background: every caller (webhook, dashboard delivery) flushes deferred work.
+    defer("log download", async () => {
+      const { logDownload } = await import("@/lib/telegram/insights.server");
+      await logDownload(uid, movie);
+    });
   }
   return sent;
 }

@@ -11,7 +11,7 @@ import {
   findPendingRequest,
   insertRequest,
   userDisplayName,
-  storePayload,
+  startPayloads,
 } from "@/lib/telegram/db.server";
 import { tmdbSearchMultiple, tmdbSearchTvMultiple } from "@/lib/telegram/tmdb.server";
 
@@ -22,8 +22,8 @@ export async function handleRequestPick(ctx: CallbackCtx) {
   const rawQuery = decodeURIComponent(data.slice("req_pick_".length));
   await ctx.answerCallbackQuery({ text: "🔍 TMDB se verify kar raha hoon..." });
   const [movieResults, tvResults] = await Promise.all([
-    tmdbSearchMultiple(rawQuery, 6),
-    tmdbSearchTvMultiple(rawQuery, 6),
+    tmdbSearchMultiple(rawQuery, 6, true),
+    tmdbSearchTvMultiple(rawQuery, 6, true),
   ]);
   const tmdbResults = [...movieResults, ...tvResults].slice(0, 10);
   const allMovies = await fetchCandidatesFor([
@@ -78,6 +78,19 @@ export async function handleRequestPick(ctx: CallbackCtx) {
     return;
   }
   const kb = new InlineKeyboard();
+  const requestable = options.filter((o) => !o.avail);
+  const { keys, saved } = startPayloads(
+    requestable.map(({ r }) => ({
+      title: r.title,
+      year: r.year,
+      language: r.language,
+      releaseDate: r.releaseDate || "",
+      mediaType: r.mediaType || "Movie",
+      seasonCount: r.seasonCount ?? null,
+      nextEpisodeDate: r.nextEpisodeDate ?? null,
+    })),
+  );
+  let next = 0;
   for (const { r, avail } of options) {
     const isSeries = r.mediaType === "TV";
     const prefix = isSeries ? "📺" : "🎬";
@@ -87,15 +100,7 @@ export async function handleRequestPick(ctx: CallbackCtx) {
         `send_${avail.id}`,
       ).row();
     } else {
-      const key = await storePayload({
-        title: r.title,
-        year: r.year,
-        language: r.language,
-        releaseDate: r.releaseDate || "",
-        mediaType: r.mediaType || "Movie",
-        seasonCount: r.seasonCount ?? null,
-        nextEpisodeDate: r.nextEpisodeDate ?? null,
-      });
+      const key = keys[next++];
       kb.text(
         `📩 ${prefix} ${r.title} (${r.year}) — Request`.slice(0, 64),
         `req_confirm_${key}`,
@@ -111,5 +116,6 @@ export async function handleRequestPick(ctx: CallbackCtx) {
       `📩 = available nahi — tap karo, request admin ko jayegi`,
     { reply_markup: kb },
   );
+  await saved;
   return;
 }
