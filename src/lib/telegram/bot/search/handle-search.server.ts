@@ -27,6 +27,7 @@ import { deferAfterReply } from "@/lib/telegram/deferred";
 import { detectMood, MOOD_MAP } from "@/lib/telegram/mood";
 import { groupSeriesCatalog } from "@/lib/telegram/smart-parse.server";
 import { tmdbSearchByTitle } from "@/lib/telegram/tmdb.server";
+import { SHORT_QUERY } from "@/lib/telegram/bot-copy";
 
 /** Free text → movie / web series search. */
 export async function handleSearchMessage(ctx: MessageCtx) {
@@ -35,7 +36,7 @@ export async function handleSearchMessage(ctx: MessageCtx) {
   const isA = isAdmin(uid);
 
   if (!msg.text || msg.text.startsWith("/")) return;
-  if (msg.text.length < 3) return tempReply(ctx, "⚠️ Please enter at least 3 characters.");
+  if (msg.text.length < 3) return tempReply(ctx, SHORT_QUERY);
 
   const rawQuery = sanitize(msg.text);
   if (!isA) deferAfterReply("log chat", () => logChat(uid, "user", rawQuery));
@@ -164,7 +165,7 @@ export async function handleSearchMessage(ctx: MessageCtx) {
     const txt =
       `🔍 *Database mein similar mila:*\n\n` +
       fuzzy.map((m) => `• *${escapeMarkdown(m.title)}* (${m.year || "?"})`).join("\n") +
-      `\n\n__Direct search nahi mila, shayad aap yahi dhundh rahe the?__`;
+      `\n\n_Exact naam nahi mila — kya aap inmein se koi dhundh rahe the? Nahi to Request dabao._`;
     const kb = new InlineKeyboard();
     const reqKey = encodeURIComponent(parsedName).slice(0, 50);
     fuzzy.forEach((m) =>
