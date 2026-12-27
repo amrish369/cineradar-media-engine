@@ -9,6 +9,7 @@ import {
   updateMovie,
 } from "@/lib/telegram/db.server";
 import { getSettings, normaliseChatRef } from "@/lib/telegram/settings.server";
+import { fixTitleFromTyped } from "@/lib/telegram/bot/upload/title-edit.server";
 
 /** Next typed answer in an admin's upload / edit / promotion flow. */
 export async function handleAdminWizard(ctx: MessageCtx, rawText: string, pend: PendingUpload) {
@@ -49,6 +50,12 @@ export async function handleAdminWizard(ctx: MessageCtx, rawText: string, pend: 
           (fail.length ? `\n\n❌ ${fail.join("\n")}` : ""),
       );
     }
+  }
+
+  if (pend.mode === "edit" && pend.step === "value" && pend.field === "title" && pend.tmdb) {
+    if (!text.trim()) return ctx.reply("❌ Title empty nahi ho sakta. Sahi naam type karein.");
+    await clearPendingUpload(uid);
+    return fixTitleFromTyped(ctx, pend.id ?? 0, text);
   }
 
   if (pend.mode === "edit" && pend.step === "value" && pend.field) {

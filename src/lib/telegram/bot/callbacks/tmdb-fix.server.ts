@@ -1,11 +1,13 @@
-import { autoDeliverPending } from "@/lib/telegram/bot/delivery/pending-requests.server";
 import type { CallbackCtx } from "@/lib/telegram/bot/types.server";
+import { applyTmdbMeta } from "@/lib/telegram/bot/shared/tmdb-title.server";
 import { isAdmin } from "@/lib/telegram/config.server";
-import { consumePayload, fetchMovieById, updateMovie } from "@/lib/telegram/db.server";
-import { defer } from "@/lib/telegram/deferred";
-import { announceNewTitle } from "@/lib/telegram/new-title-post.server";
-import { generateAliases, buildSearchText } from "@/lib/telegram/search.server";
-import { withSeriesTag } from "@/lib/telegram/smart-parse.server";
+import {
+  clearPendingUpload,
+  consumePayload,
+  fetchMovieById,
+  setPendingUpload,
+} from "@/lib/telegram/db.server";
+import { isSeriesRow, parseTitleEditCallback } from "@/lib/telegram/title-edit";
 import { tmdbTvDetailById, tmdbDetailById } from "@/lib/telegram/tmdb.server";
 
 export async function handleTmdbFix(ctx: CallbackCtx) {
@@ -23,36 +25,39 @@ export async function handleTmdbFix(ctx: CallbackCtx) {
   const cur = await fetchMovieById(Number(p.movieId));
   if (!meta || !cur)
     return ctx.answerCallbackQuery({ text: "❌ TMDB/movie nahi mili", show_alert: true });
-  const fixedTitle = withSeriesTag(meta.title, cur.title);
-  const aliases = generateAliases(meta.title, meta.original_title || null);
-  const { movie: fixed, error } = await updateMovie(cur.id, {
-    title: fixedTitle,
-    year: meta.year,
-    language: cur.language || meta.language,
-    tmdb_id: meta.tmdb_id,
-    imdb_id: meta.imdb_id,
-    original_title: meta.original_title,
-    poster_url: meta.poster_url,
-    backdrop_url: meta.backdrop_url,
-    overview: meta.overview,
-    genres: meta.genres,
-    runtime: meta.runtime,
-    media_type: meta.media_type,
-    aliases,
-    search_text: buildSearchText({
-      title: meta.title,
-      original_title: meta.original_title,
-      aliases,
-    }),
-    tmdb_verified: true,
-  });
+  const { movie: fixed, error, delivered } = await applyTmdbMeta(ctx.api, cur, meta);
   if (!fixed) return ctx.answerCallbackQuery({ text: `❌ ${error}`, show_alert: true });
-  defer("newTitlePost", () => announceNewTitle(fixed.id));
   await ctx.answerCallbackQuery({ text: "✅ TMDB se fix ho gaya" });
   await ctx
     .editMessageText(`✅ Fixed: ${fixed.title} (${fixed.year || "?"}) — ID ${fixed.id}`)
     .catch(() => {});
-  const n = await autoDeliverPending(ctx.api, fixed);
-  if (n > 0) await ctx.reply(`📨 Auto-delivered to ${n} requesting user(s).`).catch(() => {});
+  if (delivered > 0)
+    await ctx.reply(`📨 Auto-delivered to ${delivered} requesting user(s).`).catch(() => {});
   return;
+}
+
+/** "✏️ Title edit karein": admin types only the right name, the bot does the TMDB fix itself. */
+export async function handleTitleEdit(ctx: CallbackCtx) {
+  const uid = ctx.from.id;
+  if (!isAdmin(uid)) return ctx.answerCallbackQuery({ text: "❌ Admin only" });
+  const id = parseTitleEditCallback(ctx.callbackQuery.data);
+  const cur = id ? await fetchMovieById(id) : null;
+  if (!cur) return ctx.answerCallbackQuery({ text: "❌ Movie nahi mili", show_alert: true });
+
+  await clearPendingUpload(uid);
+  await setPendingUpload(uid, {
+    mode: "edit",
+    id: cur.id,
+    step: "value",
+    field: "title",
+    tmdb: true,
+  });
+  await ctx.answerCallbackQuery({ text: "✏️ Sahi title type karein" });
+  const series = isSeriesRow(cur);
+  return ctx.reply(
+    `✏️ ID ${cur.id} — abhi: ${cur.title}\n\n` +
+      `Sirf sahi naam type karein${series ? ` (jaise "Dark")` : ` (jaise "Pushpa 2")`}.\n` +
+      (series ? `Season/episode tag apne aap rahega. ` : "") +
+      `Year, poster aur details TMDB se auto-fix ho jayenge.`,
+  );
 }
