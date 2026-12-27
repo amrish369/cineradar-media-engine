@@ -1,13 +1,9 @@
 import { type Context, InlineKeyboard } from "grammy";
 import { autoDeliverPending } from "@/lib/telegram/bot/delivery/pending-requests.server";
+import { tmdbOptionsKeyboard } from "@/lib/telegram/bot/shared/tmdb-title.server";
 import { fmtSize, escapeMarkdown } from "@/lib/telegram/bot/shared/text.server";
 import { parseCaption as parseCaptionClean, stripJunk } from "@/lib/telegram/caption.server";
-import {
-  type PendingUpload,
-  clearPendingUpload,
-  insertMovie,
-  storePayload,
-} from "@/lib/telegram/db.server";
+import { type PendingUpload, clearPendingUpload, insertMovie } from "@/lib/telegram/db.server";
 import { defer } from "@/lib/telegram/deferred";
 import { announceNewTitle } from "@/lib/telegram/new-title-post.server";
 import {
@@ -18,11 +14,7 @@ import {
 import { generateAliases, buildSearchText } from "@/lib/telegram/search.server";
 import { uploadIdentity, withSeriesTag } from "@/lib/telegram/smart-parse.server";
 import { archiveMovieToStorage } from "@/lib/telegram/storage.server";
-import {
-  tmdbVerify,
-  tmdbSearchTvProgressive,
-  tmdbSearchMultiple,
-} from "@/lib/telegram/tmdb.server";
+import { tmdbVerify } from "@/lib/telegram/tmdb.server";
 
 export async function finishUpload(ctx: Context, pend: PendingUpload, adminId: number) {
   if (!pend.name || !pend.name.trim()) {
@@ -152,35 +144,14 @@ export async function finishUpload(ctx: Context, pend: PendingUpload, adminId: n
   // TMDB match nahi mila → admin ko TMDB options ke buttons
   if (!verified) {
     try {
-      // Series upload → sirf web series (TV) options; movie upload → movie options.
-      const opts = isSeries
-        ? await tmdbSearchTvProgressive(tmdbQuery, 5)
-        : await tmdbSearchMultiple(cleanName, 5);
-      const kind = isSeries ? "TV" : "Movie";
-      const icon = isSeries ? "📺" : "🎬";
       const what = isSeries ? "web series" : "movie";
-      if (opts.length) {
-        const okb = new InlineKeyboard();
-        for (const o of opts) {
-          const key = await storePayload({ movieId: inserted.id, tmdbId: o.tmdbId, kind });
-          const seasons = isSeries && o.seasonCount ? ` • ${o.seasonCount} season` : "";
-          okb
-            .text(
-              `${icon} ${o.title} (${o.year}) • ${o.language}${seasons}`.slice(0, 60),
-              `tmfix_${key}`,
-            )
-            .row();
-        }
-        okb.text("✏️ Jaisa hai waisa rakhein", "dismiss_post");
-        await ctx.reply(
-          `⚠️ TMDB par exact match nahi mila: "${tmdbQuery}"\nSahi ${what} chuniye — title/year/poster auto-fix ho jayega:`,
-          { reply_markup: okb },
-        );
-      } else {
-        await ctx.reply(
-          `⚠️ TMDB par ${what} "${tmdbQuery}" nahi mila.\n\n✍️ Sahi naam type karne ke liye: /edit ${inserted.id}\n(Naya naam dete hi TMDB match ke buttons aa jayenge.)`,
-        );
-      }
+      const { kb: okb, count } = await tmdbOptionsKeyboard(inserted.id, tmdbQuery, isSeries);
+      await ctx.reply(
+        count
+          ? `⚠️ TMDB par exact match nahi mila: "${tmdbQuery}"\nSahi ${what} chuniye — title/year/poster auto-fix ho jayega.\nList mein nahi hai? ✏️ Title edit karein dabakar sirf sahi naam likhiye, baaki bot kar dega.`
+          : `⚠️ TMDB par ${what} "${tmdbQuery}" nahi mila.\n\n✏️ Title edit karein dabakar sirf sahi naam likhiye — TMDB se year/poster/details apne aap aa jayenge.`,
+        { reply_markup: okb },
+      );
     } catch (e) {
       console.error("[tmdb options]", (e as Error).message);
     }

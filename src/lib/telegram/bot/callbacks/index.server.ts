@@ -33,7 +33,7 @@ import {
   handleSeriesRequest,
   handleSeriesSendAll,
 } from "@/lib/telegram/bot/callbacks/series.server";
-import { handleTmdbFix } from "@/lib/telegram/bot/callbacks/tmdb-fix.server";
+import { handleTitleEdit, handleTmdbFix } from "@/lib/telegram/bot/callbacks/tmdb-fix.server";
 import {
   handleUploadLanguage,
   handleUploadQuality,
@@ -78,6 +78,7 @@ export function registerCallbackHandler(bot: Bot) {
     if (data.startsWith("req_reply_")) return handleRequestReply(ctx);
     if (data.startsWith("rdi_")) return handleRequestFulfill(ctx);
     if (data.startsWith("tmfix_")) return handleTmdbFix(ctx);
+    if (data.startsWith("tmedit_")) return handleTitleEdit(ctx);
     if (data.startsWith("post_to_channel_")) return handlePostToChannel(ctx);
     if (data === "dismiss_post" || data === "noop" || data === "done") return handleDismiss(ctx);
     return ctx.answerCallbackQuery();
