@@ -36,6 +36,7 @@ describe("already-available check before a request", () => {
 
   it("request confirm checks the catalog before asking the admin", () => {
     expect(readBotSource()).toContain("findAvailableFor({ title, year, tmdbId: stored.tmdbId })");
+    expect(readBotSource()).not.toContain("Phir bhi Request Karein");
   });
 });
 
