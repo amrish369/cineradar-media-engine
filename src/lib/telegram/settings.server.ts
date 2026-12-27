@@ -45,7 +45,7 @@ const DEFAULTS: BotSettings = {
   discussion_group_link: null,
   storage_channel_id: -1004299446417,
   auto_index: true,
-  public_site_url: "https://downtoup781-gmail-com.lovable.app",
+  public_site_url: "",
   admin_ids: [],
   removed_admin_ids: [],
   promo_groups: [],

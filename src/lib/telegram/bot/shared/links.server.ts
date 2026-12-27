@@ -17,14 +17,14 @@ async function backupGroupKb(): Promise<InlineKeyboard | null> {
 /** Public shareable web page for a movie (works from any browser). */
 export async function movieWebUrl(movieId: number): Promise<string> {
   const s = await getSettings();
-  const base = (s.public_site_url || "").replace(/\/+$/, "");
+  const base = (s.public_site_url || process.env.PUBLIC_APP_URL || "").replace(/\/+$/, "");
   return `${base}/m/${movieId}`;
 }
 
 /** Telegram Mini App URL (opens the catalog inside Telegram). */
 export async function miniAppUrl(): Promise<string | null> {
   const s = await getSettings();
-  const base = (s.public_site_url || "").replace(/\/+$/, "");
+  const base = (s.public_site_url || process.env.PUBLIC_APP_URL || "").replace(/\/+$/, "");
   if (!/^https:\/\//i.test(base)) return null;
   return `${base}/app`;
 }
