@@ -53,6 +53,12 @@ export function parseQuery(raw: string) {
       break;
     }
   }
+  // "Vrushakarma Hindi dubbed" → "vrushakarma": "dubbed" is never part of the file title.
+  const undubbed = namePart
+    .replace(/\b(?:dubbed|dubbing|dub)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (undubbed.length >= 2) namePart = undubbed;
   let movieName = namePart.replace(/\s+/g, " ").trim();
   if (!movieName) movieName = query;
   return { movieName, year, language };

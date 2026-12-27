@@ -1,4 +1,6 @@
 import { InlineKeyboard } from "grammy";
+import { findAvailableFor } from "@/lib/telegram/bot/search/available.server";
+import { renderSearchResults } from "@/lib/telegram/bot/search/results.server";
 import { keepMsg } from "@/lib/telegram/bot/shared/keep-messages.server";
 import { releaseReason } from "@/lib/telegram/bot/shared/release-info.server";
 import { tempReply } from "@/lib/telegram/bot/shared/temp-reply.server";
@@ -9,6 +11,7 @@ import {
   consumePayload,
   findPendingRequest,
   insertRequest,
+  startPayloads,
   userDisplayName,
 } from "@/lib/telegram/db.server";
 import { createSeriesRequest } from "@/lib/telegram/series-requests.server";
@@ -38,6 +41,32 @@ export async function handleRequestConfirm(ctx: CallbackCtx) {
         : ` · S${String(reqSeason).padStart(2, "0")}E${String(reqEpisode).padStart(2, "0")}`;
   const displayName = (year && year !== "?" ? `${title} (${year})` : title) + seasonTag;
   const requestName = isSeries ? `[TV Series] ${displayName}` : displayName;
+  if (reqSeason === null && !stored.force) {
+    // File pehle se catalog mein hai (jaise "Hindi dubbed" likhne par search miss hua) →
+    // request admin ko mat bhejo, seedha files dikhao.
+    const available = await findAvailableFor({ title, year, tmdbId: stored.tmdbId });
+    if (available.length > 0) {
+      await ctx.answerCallbackQuery({ text: "✅ Yeh hamare paas available hai!" });
+      await renderSearchResults(ctx, title, available, 1);
+      // Agar user ko koi aur version/language chahiye to request ka raasta khula rahe.
+      const { keys, saved } = startPayloads([{ ...stored, force: true }]);
+      await tempReply(
+        ctx,
+        `✅ *${escapeMarkdown(displayName)}* hamare paas pehle se hai — upar file par tap karein.
+
+_Aapki language/version nahi mili? Neeche se request bhejein._`,
+        {
+          parse_mode: "Markdown",
+          reply_markup: new InlineKeyboard().text(
+            "📩 Phir bhi Request Karein",
+            `req_confirm_${keys[0]}`,
+          ),
+        },
+      );
+      await saved;
+      return;
+    }
+  }
   let inserted: { id: number } | null = null;
   if (reqSeason !== null) {
     // Season/episode request: series_key + season columns, so upload hote hi user ko auto-notify.
