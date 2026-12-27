@@ -40,14 +40,11 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN NULL;
 END $$;
 
-SELECT cron.schedule(
-  'run-delete-queue',
-  '* * * * *',
-  $$
-  SELECT net.http_post(
-    url := 'https://project--1b722323-ac1e-469f-895f-b63ab16c46ce.lovable.app/api/public/hooks/run-delete-queue',
-    headers := '{"Content-Type":"application/json"}'::jsonb,
-    body := '{}'::jsonb
-  );
-  $$
-);
+-- The run-delete-queue job is scheduled per deployment, because it needs your
+-- Worker URL and HOOK_SECRET. Example:
+--   SELECT cron.schedule('run-delete-queue', '* * * * *', $$
+--     SELECT net.http_post(
+--       url := 'https://<your-worker-domain>/api/public/hooks/run-delete-queue',
+--       headers := '{"Content-Type":"application/json","X-Hook-Secret":"<HOOK_SECRET>"}'::jsonb,
+--       body := '{}'::jsonb);
+--   $$);

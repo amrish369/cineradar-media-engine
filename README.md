@@ -39,7 +39,7 @@ CineRadar is one Cloudflare Worker that serves three things:
 
 1. **Telegram webhooks.** These run the bot logic, built on [grammY](https://grammy.dev).
 2. **The admin dashboard** at `/admin`. Access requires Supabase email/password sign-in plus a check against an admin allowlist.
-3. **Public pages and endpoints.** These include a movie library, a Telegram Mini App, a file download endpoint, secret-protected scheduled hooks and an MCP endpoint.
+3. **Public pages and endpoints.** These include a movie library, a Telegram Mini App, a file download endpoint and secret-protected scheduled hooks.
 
 Files stay on Telegram. The Supabase database stores each file's Telegram `file_id`, its storage-channel message coordinates and its metadata (title, year, language, quality, TMDB data, season/episode tags). When a user picks a result, the bot sends the stored file.
 
@@ -156,14 +156,12 @@ flowchart LR
         ADM["/admin dashboard (React)"] --> SF[Server functions + admin check]
         PUB["/movies, /m/:id, /app, /api/public/dl/:id"]
         HK["/api/public/hooks/* (HOOK_SECRET)"]
-        MCP["/mcp"]
     end
 
     BOT --> DB[(Supabase Postgres)]
     SF --> DB
     PUB --> DB
     HK --> DB
-    MCP --> DB
     ADM -->|email/password| AUTH[Supabase Auth]
     BOT --> TMDB[TMDB API]
     SF --> TMDB
@@ -189,7 +187,7 @@ flowchart LR
 | AI (optional) | Groq (OpenAI-compatible API) |
 | Validation | Zod |
 | Testing and quality | Vitest, ESLint, Prettier |
-| Tooling | Bun (lockfile in sync), `@lovable.dev/vite-tanstack-config` |
+| Tooling | Bun, Vite (TanStack Start + Nitro `cloudflare-module` plugins in `vite.config.ts`) |
 
 ---
 
@@ -204,7 +202,6 @@ cineradar-media-engine/
 │   ├── integrations/supabase/  # Browser + server Supabase clients, auth middleware, DB types
 │   ├── lib/
 │   │   ├── admin/              # Dashboard server functions and allowlist check
-│   │   ├── mcp/                # MCP server and catalog tools
 │   │   ├── telegram/           # Bot, search, TMDB, series, broadcast, force-join (+ *.test.ts)
 │   │   ├── miniapp.functions.ts
 │   │   └── public-movies.*.ts
@@ -216,7 +213,7 @@ cineradar-media-engine/
 │   │   │   └── dl/             # direct download for small files
 │   │   ├── app.tsx             # Telegram Mini App
 │   │   ├── movies.tsx, m.$id.tsx
-│   │   ├── auth.tsx, index.tsx, mcp.ts
+│   │   ├── auth.tsx, index.tsx
 │   ├── server.ts               # Worker entry
 │   └── router.tsx, start.ts, routeTree.gen.ts
 ├── supabase/
@@ -225,7 +222,6 @@ cineradar-media-engine/
 ├── package.json
 ├── vite.config.ts
 ├── wrangler.jsonc
-├── AGENTS.md
 └── roadmap.md
 ```
 
@@ -298,7 +294,7 @@ BROADCAST_BATCH_SIZE=35                       # optional, 1–900
 | `BOT_TOKEN` | Yes | Main bot token. Also used to derive the webhook secret. |
 | `TMDB_API_KEY` | Yes | All TMDB lookups |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-side database access (bypasses RLS). Keep it secret. |
-| `SUPABASE_PUBLISHABLE_KEY` | Yes | Auth middleware and MCP tools |
+| `SUPABASE_PUBLISHABLE_KEY` | Yes | Auth middleware |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Recommended | Browser client. `vite.config.ts` has a public fallback; set your own values. |
 | `HOOK_SECRET` | Yes | Protects `/api/public/hooks/*` and `/api/public/telegram/register` |
 | `ADMIN_IDS` / `ADMIN_ID` | Recommended | Telegram admin IDs (more can be added from the dashboard) |
@@ -343,7 +339,7 @@ Row Level Security is enabled with service-role-only policies. The Worker reads 
 > **Notes before running migrations on a new project**
 > - `search_movie_candidates` (the indexed search RPC called from `db.server.ts`) is in `20261218040000_search_movie_candidates.sql`. Run it, or search falls back to loading the whole table on every query.
 > - `20261218050000_auto_cleanup.sql` adds a daily `cleanup-extra-data-daily` job (finished broadcasts, expired delete-queue rows, old audit runs, restored backups, abandoned upload/join states) and the dashboard **Clean up now** button.
-> - The `run-delete-queue` `pg_cron` job in `20260606012512_*.sql` posts to a hard-coded app URL without the `HOOK_SECRET` header. Update that schedule for your own deployment.
+> - `20260606012512_*.sql` creates the delete queue but does not schedule `run-delete-queue`. Schedule it for your own Worker URL with `HOOK_SECRET` (example in that file), or use a Cloudflare Cron Trigger.
 
 ---
 
@@ -377,7 +373,7 @@ Every hook accepts `GET` or `POST`. Each one needs `HOOK_SECRET`, sent as an `X-
 | `/api/public/hooks/tmdb-backfill` | Fill missing TMDB metadata |
 | `/api/public/hooks/cleanup-payloads` | Remove expired `payload_store` rows |
 
-Call them from `pg_cron` + `pg_net`, Cloudflare Cron Triggers or any external scheduler. Apart from the delete-queue job noted above, the migrations don't schedule these hooks.
+Call them from `pg_cron` + `pg_net`, Cloudflare Cron Triggers or any external scheduler. The migrations don't schedule these hooks for you (except the broadcast helper below).
 
 Broadcasts also move forward on every bot update (a small batch after each webhook reply) and while the dashboard Broadcast page is open. To keep them sending when the bot is quiet, run migration `20261218030000_db_usage_broadcast_cron.sql`, then once:
 
@@ -468,7 +464,6 @@ Tests live next to the code in `src/lib/telegram/*.test.ts`. They cover search, 
 - [x] Admin dashboard with Supabase Auth and email allowlist
 - [x] Telegram Mini App, public movie library and small-file direct download
 - [x] Persistent auto-delete queue, daily digest, invite campaigns
-- [x] MCP endpoint with read-only catalog tools (`search_movies`, `recent_movies`, `catalog_stats`)
 
 ## Planned Features
 
@@ -487,7 +482,7 @@ Ideas for future work, not yet built:
 Contributions, bug reports and feature requests are welcome.
 
 1. Fork the repository and create a branch: `git checkout -b feature/your-feature`.
-2. Keep web-series parsing, season grouping and coverage logic in the shared pure helpers (see `AGENTS.md`).
+2. Keep web-series parsing, season grouping and coverage logic in the shared pure helpers.
 3. Never load the full `movies` table per search. Use the indexed candidates path.
 4. Add or update Vitest tests next to the code you change, and run `bunx vitest run`.
 5. Never commit secrets, `.env`, `.dev.vars` or user data files (`chatLogs.json`, `banned.json`).
